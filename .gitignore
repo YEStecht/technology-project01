@@ -1,5 +1,21 @@
 .streamlit/secrets.toml
 
+node_modules/
+bridge-challenge/dist/
+
+# Local environment and credential files (keep public example templates).
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
+*.p12
+*.pfx
+**/service-account*.json
+!**/service-account*.example.json
+**/firebase-adminsdk*.json
+!**/firebase-adminsdk*.example.json
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]

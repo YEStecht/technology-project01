@@ -1,0 +1,56 @@
+const HINTS = {
+  disconnected: {
+    cause: "양쪽 지지점 사이의 부재 경로가 끊어져 있어요.",
+    hint: "오른쪽 도착 지지점까지 부재가 이어져 있는지 확인해 보세요.",
+  },
+  unstable: {
+    cause: "힘을 받으면 모양이 쉽게 변할 수 있는 구조예요.",
+    hint: "삼각형 구조를 활용하면 모양이 변하는 것을 줄일 수 있을까요?",
+  },
+  tension_strength: {
+    cause: "인장(잡아당기는 힘)이 허용 기준을 넘은 부재가 있어요.",
+    hint: "이 부재를 잡아당기는 힘이 너무 커요. 힘을 다른 부재로 나눌 방법을 생각해 보세요.",
+  },
+  compression_strength: {
+    cause: "압축(누르는 힘)이 허용 기준을 넘은 부재가 있어요.",
+    hint: "이 부재에 큰 압축력이 작용하고 있어요. 주변 부재의 배치를 바꿔 볼까요?",
+  },
+  buckling: {
+    cause: "긴 압축 부재가 옆으로 휘는 좌굴 기준을 넘었어요.",
+    hint: "길고 가는 부재는 압축에 약해요. 압축 부재의 길이를 줄일 방법이 있을까요?",
+  },
+  load_point: {
+    cause: "하중을 적용할 중앙 절점을 찾지 못했어요.",
+    hint: "하중은 절점에 작용해야 해요. 교량 중앙 부근에 적절한 절점이 있는지 확인해 보세요.",
+  },
+  numeric_error: {
+    cause: "수치 계산을 안정적으로 마치지 못했어요.",
+    hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",
+  },
+};
+
+const PRIORITY = ["disconnected", "unstable", "buckling", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const NEUTRAL = {
+  cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
+  hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",
+};
+
+export function selectFailureHints(result) {
+  if (!result || result.passed) return [];
+  const details = result.failureDetails || [];
+  const codes = [...new Set(details.map(({ code }) => code))];
+  const known = PRIORITY.filter((code) => codes.includes(code));
+  if (!known.length) return [{ code: "unknown", ...NEUTRAL }];
+  return known.map((code) => ({
+    code,
+    memberIds: details.filter((detail) => detail.code === code && detail.memberId).map(({ memberId }) => memberId),
+    ...HINTS[code],
+  }));
+}
+
+export function selectMemberHint(result, memberId) {
+  if (!result || result.passed) return null;
+  const details = (result.failureDetails || []).filter((detail) => detail.memberId === memberId);
+  if (!details.length) return null;
+  return selectFailureHints({ ...result, failureDetails: details })[0] || null;
+}

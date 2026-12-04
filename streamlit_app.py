@@ -1491,7 +1491,7 @@ with st.sidebar:
         st.markdown(f"계산 참고: [TU Delft 보 요소]({METHOD_SOURCE}) · [TU Delft 평면 골조](https://teachbooks.tudelft.nl/computational-modelling/structural_linear/space_frame.html) · [MIT 압축 부재 좌굴]({BUCKLING_SOURCE})")
 
 # ── 5. 첫 화면 안내, 그 다음 탐구 ──────────────────────────────────────
-guide_tab, lab_tab, comparison_tab = st.tabs(["실험실 안내", "교량 탐구", "교량 비교"])
+guide_tab, lab_tab, comparison_tab, challenge_tab = st.tabs(["실험실 안내", "교량 탐구", "교량 비교", "Bridge Challenge"])
 with guide_tab:
     with st.container(key="lab_guide"):
         st.title("교량 구조 디지털 탐구 학습지")
@@ -1689,3 +1689,8 @@ with comparison_tab:
                                 "현재 가장 먼저 한계에 도달하는 기준": r["governing"]})
             st.dataframe(details, hide_index=True, width="stretch")
             st.caption("처짐이 작아도 압축 막대나 연결부가 먼저 한계에 닿을 수 있습니다. 실제 교량에서는 지반·시공·바람 등도 함께 검토합니다.")
+
+with challenge_tab:
+    st.header("④ Bridge Challenge")
+    st.caption("학습한 교량 구조 원리를 활용해 직접 교량을 설계하고 실험해 보세요.")
+    st.info("Bridge Challenge는 별도의 Netlify 사이트로 배포될 예정입니다. 배포 주소가 확정되면 이곳에 안내 링크를 제공합니다.")

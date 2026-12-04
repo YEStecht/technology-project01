@@ -529,7 +529,9 @@ class BridgeLearningTests(unittest.TestCase):
         self.assertEqual(self.load_control().value, capacity)
 
     def test_learning_flow_without_discussion_inputs(self):
-        self.assertEqual([t.label for t in self.app.tabs], ["실험실 안내", "교량 탐구", "교량 비교"])
+        self.assertEqual([t.label for t in self.app.tabs], ["실험실 안내", "교량 탐구", "교량 비교", "Bridge Challenge"])
+        self.assertEqual(len(self.app.get("iframe")), 0)
+        self.assertTrue(any("Netlify" in message.value for message in self.app.info))
         headings = [h.value for h in self.app.subheader]
         self.assertLess(headings.index("① 교량 구조 알아보기"), headings.index("② 하중 실험하기"))
         self.assertEqual(self.app.radio(key="comparison_mode").value, "5종 전체 비교")
