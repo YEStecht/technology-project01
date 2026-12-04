@@ -1,0 +1,126 @@
+import {
+  createDesign,
+  DEFAULT_EDIT_SETTINGS,
+  GRID_SIZE,
+  memberType,
+  nodeRestraints,
+} from "./bridge-model.js";
+import {
+  closestSegmentPoint,
+  GEOMETRY_EPSILON as EPS,
+  memberLength,
+  segmentIntersection,
+} from "./bridge-geometry.js";
+import { memberSegments } from "./editor-geometry.js";
+
+export const PRICES = Object.freeze({ road: 14, truss: 5, foundation: 32, pierHeight: 8 });
+export function initialDesign(mission) {
+  return mission ? { nodes: structuredClone(mission.supports), members: [], piers: [] } : createDesign();
+}
+export function groundAt(mission, x) {
+  if (!mission) return DEFAULT_EDIT_SETTINGS.groundY;
+  const points = mission.terrain.ground;
+  const i = points.findIndex(([end], i) => i && x <= end);
+  if (i < 1) return points.at(-1)[1];
+  const [a, y] = points[i - 1],
+    [b, z] = points[i];
+  return y + ((z - y) * (x - a)) / (b - a);
+}
+export function designCost(design, mission) {
+  let cost = 0;
+  for (const { member, a, b } of memberSegments(design)) {
+    cost += (PRICES[memberType(member)] * memberLength(a, b)) / GRID_SIZE;
+  }
+  for (const pier of design.piers) {
+    const top = design.nodes.find((n) => n.id === pier.topNodeId);
+    cost += PRICES.foundation + (PRICES.pierHeight * (groundAt(mission, top.x) - top.y)) / GRID_SIZE;
+  }
+  return Math.round(cost * 1e6) / 1e6;
+}
+
+// Distance from a round-capped stroke to a closed rectangular navigation envelope.
+export function touchesZone(a, b, radius, zone) {
+  const { left, right, top, bottom } = zone;
+  const corners = [
+    { x: left, y: top },
+    { x: right, y: top },
+    { x: right, y: bottom },
+    { x: left, y: bottom },
+  ];
+  const distance = (p) =>
+    Math.hypot(Math.max(left - p.x, 0, p.x - right), Math.max(top - p.y, 0, p.y - bottom));
+  if (Math.min(distance(a), distance(b)) <= radius) return true;
+  return corners.some(
+    (p, i) =>
+      segmentIntersection(a, b, p, corners[(i + 1) % 4]).point ||
+      memberLength(p, closestSegmentPoint(a, b, p)) <= radius
+  );
+}
+export const PIER = Object.freeze({ foot: 14, cap: 12, shaftRadius: 9.5, edgeRadius: 5 });
+export function terrainProblem(design, mission) {
+  if (!mission) return null;
+  const { supports, terrain } = mission;
+  const fail = (code, message, location) => ({ ok: false, code, message, location });
+  const nodes = new Map(design.nodes.map((n) => [n.id, n]));
+  const pierNodes = new Set(design.piers.map((p) => p.topNodeId));
+  for (const anchor of supports) {
+    const node = nodes.get(anchor.id);
+    if (!node || node.x !== anchor.x || node.y !== anchor.y)
+      return fail("support_invalid", "양쪽 지지점 위치를 확인하세요.", anchor.id);
+  }
+  for (const n of nodes.values()) {
+    const anchor = supports.find((s) => s.id === n.id);
+    const expected = anchor?.restraints ?? { y: pierNodes.has(n.id) };
+    if (["x", "y", "rotation"].some((k) => Boolean(nodeRestraints(n)[k]) !== Boolean(expected[k]))) {
+      return fail("support_invalid", "교각이 없는 절점은 땅에서 받쳐 줄 수 없어요.", n.id);
+    }
+    if (
+      ![n.x, n.y].every(Number.isFinite) ||
+      n.x < supports[0].x ||
+      n.x > supports[1].x ||
+      n.y < 40 ||
+      n.y > groundAt(mission, n.x) + EPS
+    )
+      return fail("terrain", "양쪽 지지점 사이 지면 위에 설치하세요.", n.id);
+  }
+  function clearance(a, b, r, id) {
+    const zone = terrain.clearances.find((z) => touchesZone(a, b, r, z));
+    return zone && fail("clearance", `${id} 구간이 ${zone.name}에 닿아요. 표시된 공간을 비워 주세요.`, id);
+  }
+  for (const { member, a, b } of memberSegments(design)) {
+    const problem = clearance(a, b, memberType(member) === "road" ? 7 : 3.5, member.id);
+    if (problem) return problem;
+    // The bed and the member are both linear between consecutive terrain vertices.
+    for (const [x, y] of terrain.ground) {
+      if (
+        x > Math.min(a.x, b.x) &&
+        x < Math.max(a.x, b.x) &&
+        a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) > y + EPS
+      ) {
+        return fail("terrain", "이 구간이 지면 아래로 들어가요.", member.id);
+      }
+    }
+  }
+  for (const p of design.piers) {
+    const top = nodes.get(p.topNodeId),
+      base = p.ground;
+    if (
+      !top ||
+      !base ||
+      base.x !== top.x ||
+      Math.abs(base.y - groundAt(mission, top.x)) > EPS ||
+      !Number.isFinite(base.y) ||
+      base.y <= top.y ||
+      !terrain.pierZones.some(
+        ([l, r]) => top.x - PIER.foot - PIER.edgeRadius >= l && top.x + PIER.foot + PIER.edgeRadius <= r
+      )
+    ) {
+      return fail("pier_zone", "교각의 받침 전체가 교각 설치 가능 구간 안에 있어야 해요.", p.id);
+    }
+    const bar = (c, w) => clearance({ x: c.x - w, y: c.y }, { x: c.x + w, y: c.y }, PIER.edgeRadius, p.id);
+    const problem =
+      clearance(top, base, PIER.shaftRadius, p.id) || bar(top, PIER.cap) || bar(base, PIER.foot);
+    if (problem) return problem;
+  }
+  return null;
+}

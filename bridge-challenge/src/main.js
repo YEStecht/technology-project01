@@ -1,23 +1,34 @@
 import "./style.css";
 import {
-  addDesignMember, addPier, createDesign, createEditHistory, DEFAULT_EDIT_SETTINGS,
+  addDesignMember, addPier, createEditHistory,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
   BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
 } from "./editor-geometry.js";
 import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
-import { EXPERIMENT, TRAFFIC } from "./traffic.js";
+import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
 import { createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
 import { playTraffic, trafficInventory } from "./traffic-controls.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
 
+import { FREE, MISSIONS, missionById } from "./missions.js";
+import { groundAt, initialDesign, PIER, terrainProblem } from "./mission-design.js";
+import { createProgress, localProgressRepository } from "./mission-progress.js";
+import { showBrief, showChoices, showCost, showScore } from "./mission-view.js";
+
 const $ = (selector) => document.querySelector(selector);
 const svg = $("#bridge-editor");
 const previewLayer = $("#preview-layer");
 const message = $("#design-message");
-const history = createEditHistory(createDesign());
+const progress = createProgress(localProgressRepository({
+  getItem: key => window.localStorage.getItem(key),
+  setItem: (key, value) => window.localStorage.setItem(key, value),
+}));
+let mission = MISSIONS.find(m => !progress.best(m.id)) ?? MISSIONS[0];
+let history;
+let freeCounts = { ...DEFAULT_TRAFFIC };
 const tools = {
   road: ["도로", "도로의 시작점에서 끝점까지 드래그하세요."],
   truss: ["일반 부재", "가로, 세로 또는 대각선으로 부재를 드래그하세요."],
@@ -26,13 +37,12 @@ const tools = {
   pan: ["화면 이동", "캔버스를 드래그해 화면을 이동하세요."],
 };
 const alreadySnapped = { snap: false };
-let design = history.design;
+let design;
 let tool = "road";
 let selected = null;
 let drag = null;
 let view = BUILD_VIEW;
-const startsEmpty = !design.members.length && !design.piers.length;
-let allowFirstRoad = startsEmpty;
+let allowFirstRoad = true;
 const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
 let experiment = null;
 const drawTraffic = createTrafficDisplay(svg, $("#traffic-layer"));
@@ -94,8 +104,8 @@ function pierArt(top, ground, className, id) {
   const group = svgElement("g", { class: className, ...(id && { "data-pier-id": id }) });
   group.append(
     line(top, ground, "pier-shaft"),
-    line({ x: ground.x - 14, y: ground.y }, { x: ground.x + 14, y: ground.y }, "pier-foot"),
-    line({ x: top.x - 12, y: top.y }, { x: top.x + 12, y: top.y }, "pier-cap"),
+    line({ x: ground.x - PIER.foot, y: ground.y }, { x: ground.x + PIER.foot, y: ground.y }, "pier-foot"),
+    line({ x: top.x - PIER.cap, y: top.y }, { x: top.x + PIER.cap, y: top.y }, "pier-cap"),
   );
   return group;
 }
@@ -104,8 +114,10 @@ function renderHintText() {
   const memberHint = selected?.kind === "member" && selectMemberHint(analysisResult, selected.id);
   const hints = memberHint ? [memberHint] : selectFailureHints(analysisResult);
   if (!hints.length) return;
-  $("#hint-cause").textContent = hints[0].cause;
-  $("#hint-text").textContent = hints[0].hint;
+  const location = hints[0].memberIds?.join(", ") || (experiment?.record ? "통행 중인 구간" : "교량 전체");
+  const cause = hints[0].code === "unknown" ? analysisResult.failureReasons?.[0] : hints[0].cause;
+  $("#hint-cause").textContent = `위치 · ${location} / ${cause ?? hints[0].cause}`;
+  $("#hint-text").textContent = `바꿔 볼 점 · ${hints[0].hint}`;
   $("#additional-hints").replaceChildren(...hints.slice(1).map(({ cause, hint }) => listItem(`${cause} ${hint}`)));
 }
 
@@ -118,7 +130,7 @@ function renderAnalysis() {
   const state = failed ? "failure" : completed ? "success" : "idle";
   let status = "통행 실험을 마치면 최대 위험도와 변형을 확인할 수 있어요.";
   if (completed) status = failed
-    ? selectFailureHints(result)[0]?.cause ?? result.failureReasons[0]
+    ? result.failureReasons?.[0] ?? selectFailureHints(result)[0]?.cause
     : "설계 승인 · 모두 안전하게 도착했어요!";
   else if (experiment) status = experiment.phase === "checking" ? "교량 안정성 확인 중…" : "통행 중";
   quick.hidden = !experiment;
@@ -267,7 +279,9 @@ function render() {
   $("#redo-design").disabled = locked || !history.canRedo;
   $("#reset-design").disabled = locked || (!design.members.length && !design.piers.length);
   document.querySelectorAll("[data-tool]").forEach(button => { button.disabled = locked; });
-  inventory.lock(locked);
+  inventory.lock(locked || Boolean(mission));
+  showCost(design, mission);
+  showScore(experiment?.record?.score, experiment?.first, mission);
   renderAnalysis();
 }
 
@@ -286,7 +300,11 @@ function updateDesign(next, label) {
 
 function edit(perform, label) {
   if (experiment) return;
-  const result = history.apply(perform);
+  const result = history.apply(current => {
+    const next = perform(current);
+    if (!next.ok) return next;
+    return terrainProblem(next.design, mission) ?? next;
+  });
   if (result.ok) updateDesign(result.design, label);
   else guide(result.message, true);
 }
@@ -361,7 +379,7 @@ function previewDrag(pointer) {
   drag.previewSnap = snap;
   if (drag.tool === "pier") {
     const { point } = snap;
-    const ground = { x: point.x, y: DEFAULT_EDIT_SETTINGS.groundY };
+    const ground = { x: point.x, y: groundAt(mission, point.x) };
     const parts = [pierArt(point, ground, "pier pier-preview")];
     if (drag.nodeId) {
       for (const { a, b } of memberSegments(design)) {
@@ -424,9 +442,10 @@ function finishDrag(pointer) {
     return;
   }
   if (action.tool === "pier") {
-    if (!action.pier) edit((current) => addPier(current, snapped.point, alreadySnapped), "교각을 설치했어요.");
+    const options = { ...alreadySnapped, groundY: groundAt(mission, snapped.point.x) };
+    if (!action.pier) edit((current) => addPier(current, snapped.point, options), "교각을 설치했어요.");
     else if (moved && !samePoint(nodeById(action.nodeId), snapped.point)) {
-      edit((current) => movePier(current, action.pier.id, snapped.point, alreadySnapped), "연결된 부재와 함께 교각을 옮겼어요.");
+      edit((current) => movePier(current, action.pier.id, snapped.point, options), "연결된 부재와 함께 교각을 옮겼어요.");
     }
     return;
   }
@@ -539,8 +558,8 @@ $("#redo-design").addEventListener("click", () => {
 $("#reset-design").addEventListener("click", () => {
   if (!window.confirm("도로, 일반 부재, 교각을 모두 지울까요?")) return;
   allowFirstRoad = true;
-  edit(() => ({ ok: true, design: createDesign() }), "설계를 초기화했어요.");
-  showView(BUILD_VIEW);
+  edit(() => ({ ok: true, design: initialDesign(mission) }), "설계를 초기화했어요.");
+  showView(mission ? FIT_VIEW : BUILD_VIEW);
   setTool("road");
 });
 $("#toggle-grid").addEventListener("click", (event) => {
@@ -608,6 +627,11 @@ $("#run-analysis").onclick = () => {
     if (done) {
       experiment.phase = "finished";
       svg.classList.remove("in-transit");
+      if (record.score) {
+        experiment.first = progress.approve(record.score);
+        showChoices(progress, mission.id);
+        showBrief(mission, progress);
+      }
       svg.classList.toggle("approved", frame.result.passed);
       if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
       else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
@@ -626,7 +650,7 @@ $("#run-analysis").onclick = () => {
     guide(error.failureReasons[0], true);
     render();
     hintVisibility.close();
-  });
+  }, mission?.id ?? FREE);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());
@@ -650,5 +674,24 @@ document.addEventListener("keydown", (event) => {
     $(event.shiftKey ? "#redo-design" : "#undo-design").click();
   }
 });
-showView(BUILD_VIEW);
-setTool("road");
+function enter(id) {
+  if (!progress.unlocked(id)) return;
+  leaveExperiment();
+  pointers.reset();
+  cancelDrag();
+  if (!mission) freeCounts = { ...inventory.counts };
+  mission = missionById(id);
+  inventory.setCounts(mission?.traffic ?? freeCounts);
+  history = createEditHistory(initialDesign(mission));
+  design = history.design;
+  selected = null;
+  allowFirstRoad = true;
+  invalidateAnalysis();
+  showChoices(progress, id);
+  showBrief(mission, progress);
+  showView(mission ? FIT_VIEW : BUILD_VIEW);
+  setTool("road");
+}
+$("#mission-select").onchange = event => enter(event.target.value);
+$("#next-mission").onclick = () => enter(MISSIONS[mission.order]?.id ?? FREE);
+enter(mission.id);

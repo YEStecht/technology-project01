@@ -1,0 +1,104 @@
+import { CHAPTER, FREE, MISSIONS } from "./missions.js";
+import { TRAFFIC } from "./traffic.js";
+import { designCost, groundAt } from "./mission-design.js";
+
+const $ = (selector) => document.querySelector(selector);
+const fmt = (n) => n.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
+export function showChoices(progress, id) {
+  const select = $("#mission-select");
+  select.replaceChildren();
+  for (const m of MISSIONS) {
+    const best = progress.best(m.id);
+    const state = best ? ` · 최고 ${best.total}점` : progress.unlocked(m.id) ? "" : " · 잠김";
+    const option = new Option(`${m.order}. ${m.title}${state}`, m.id);
+    option.disabled = !progress.unlocked(m.id);
+    select.add(option);
+  }
+  for (const [key, title, locked] of [
+    [FREE, "자유 설계", !progress.unlocked(FREE)],
+    ["ch2", "챕터 2 · 공사 중", true],
+    ["ch3", "챕터 3 · 공사 중", true],
+  ]) {
+    const option = new Option(title + (key === FREE && locked ? " · 잠김" : ""), key);
+    option.disabled = locked;
+    select.add(option);
+  }
+  select.value = id;
+  const complete = MISSIONS.filter((m) => progress.best(m.id)).length;
+  $("#mission-progress").textContent =
+    `챕터 1 · ${CHAPTER} · 승인 ${complete}/8` +
+    (progress.storageError ? " · 이 기기에서 저장할 수 없어요." : "");
+}
+const originalLand = $("#landscape").innerHTML,
+  originalSigns = $("#bank-signs").innerHTML;
+export function showBrief(m, progress) {
+  $("#design-title").textContent = m ? `${m.order}. ${m.title} · ${"★".repeat(m.difficulty)}` : "자유 설계";
+  $("#mission-request").textContent = m
+    ? `${m.background} ${m.request}`
+    : "차량 편성을 고르고 자유롭게 실험하세요.";
+  const traffic =
+    m &&
+    TRAFFIC.filter((t) => m.traffic[t.id])
+      .map((t) => `${t.name} × ${m.traffic[t.id]}`)
+      .join(", ");
+  $("#mission-advice").textContent = m
+    ? `경간 ${m.spanM} m · 지정 통행 ${traffic} · 추천 도구 ${m.tools.join(", ")}. ${m.hint} ` +
+      (m.terrain.pierZones.length
+        ? "초록색 지면에 교각 받침 전체를 놓으세요."
+        : "이 지형에는 교각을 설치할 수 없어요.")
+    : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
+  const secret = $("#mission-knowledge");
+  secret.hidden = !m || !progress.best(m.id);
+  secret.textContent = secret.hidden ? "" : `설계의 비밀 · ${m.knowledge}`;
+  if (!m) {
+    $("#landscape").innerHTML = originalLand;
+    $("#bank-signs").innerHTML = originalSigns;
+  } else {
+    const { ground, pierZones, clearances, waterY } = m.terrain;
+    const bed = ground.map((p) => p.join(",")).join(" ");
+    const [a, b] = m.supports;
+    $("#landscape").innerHTML =
+      `<rect x="${a.x}" y="${waterY}" width="${b.x - a.x}" height="${520 - waterY}" fill="#8acddc"/>
+      <polygon points="${bed} 960,520 0,520" fill="#c6d8b6"/><polyline points="${bed}" fill="none" stroke="#778569" stroke-width="3"/>` +
+      pierZones
+        .map(
+          ([l, r]) =>
+            `<line x1="${l}" x2="${r}" y1="${groundAt(m, l)}" y2="${groundAt(m, r)}" stroke="#247354" stroke-width="8"/>`
+        )
+        .join("") +
+      clearances
+        .map(
+          (z) =>
+            `<rect x="${z.left}" y="${z.top}" width="${z.right - z.left}" height="${z.bottom - z.top}" fill="#fff1aa" fill-opacity=".65" stroke="#876d32" stroke-dasharray="8 4"/><text x="${(z.left + z.right) / 2}" y="${z.top + 28}" text-anchor="middle">${z.name}</text>`
+        )
+        .join("");
+    $("#bank-signs").innerHTML = m.supports
+      .map(
+        (n, i) =>
+          `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${i ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
+      )
+      .join("");
+  }
+  const end = m?.supports[1] ?? { x: 840, y: 360 };
+  $(".goal-ring").setAttribute("cx", end.x);
+  $(".goal-ring").setAttribute("cy", end.y);
+}
+export function showCost(design, m) {
+  const cost = designCost(design, m);
+  $("#cost-label").textContent = `설계 비용 ${fmt(cost)} 단위`;
+  const meter = $("#budget-meter");
+  meter.hidden = !m;
+  $("#budget-label").textContent = m ? `권장 ${fmt(m.budget)} · ${fmt((100 * cost) / m.budget)}% 사용` : "";
+  if (m) meter.value = Math.min(100, (100 * cost) / m.budget);
+}
+export function showScore(score, first, m) {
+  const label = $("#mission-score");
+  label.hidden = !score;
+  label.textContent = score
+    ? `총 ${score.total} / 1000점 · 경제성 ${score.economy}/300 · 튼튼함 ${score.strength}/400 · 통행 안정성 ${score.service}/300 · 안전 여유 ${fmt(score.safetyMargin * 100)}%` +
+      (first ? ` · 설계의 비밀 · ${m.knowledge}` : "")
+    : "";
+  $("#next-mission").hidden = !score;
+  if (score)
+    $("#next-mission").textContent = m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션 시작";
+}

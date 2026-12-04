@@ -12,6 +12,7 @@ export function trafficInventory(container, counter, change, initial = DEFAULT_T
       <output aria-label="${item.name} 수량"></output><button aria-label="${item.name} 늘리기">+</button></div>`;
     const buttons = slot.querySelectorAll("button");
     buttons.forEach((button, index) => button.onclick = () => {
+      if (button.disabled || locked) return;
       counts[item.id] = (counts[item.id] ?? 0) + (index ? 1 : -1);
       update();
       change();
@@ -31,12 +32,15 @@ export function trafficInventory(container, counter, change, initial = DEFAULT_T
     counter.textContent = total;
   }
   update();
-  return { counts, lock(value) { locked = value; update(); } };
+  return { counts, setCounts(next) {
+    for (const { id } of slots) counts[id] = next[id] ?? 0;
+    update();
+  }, lock(value) { locked = value; update(); } };
 }
 
 // Keep at most one request in flight. A slow device can drop pictures but never
 // a load case. Terminating the worker also cancels an instant-result request.
-export function playTraffic(design, counts, speed, onReady, onFrame, onError) {
+export function playTraffic(design, counts, speed, onReady, onFrame, onError, modeId = "free") {
   const worker = new Worker(new URL("./traffic-worker.js", import.meta.url), { type: "module" });
   let handle, clock = 0, last, stopped = false;
   function stop() {
@@ -61,10 +65,11 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError) {
     handle = requestAnimationFrame(advance);
   };
   worker.onerror = () => {
+    if (stopped) return;
     stop();
     onError({ passed: false, analysisStatus: "error", failureDetails: [],
       failureReasons: ["실험 계산을 완료하지 못했어요."] });
   };
-  worker.postMessage({ design, counts });
+  worker.postMessage({ design, counts, modeId });
   return stop;
 }

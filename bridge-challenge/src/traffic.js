@@ -116,7 +116,7 @@ export function createExperiment(design, counts = DEFAULT_TRAFFIC, { stepM = EXP
   if (!preflight.passed) return { error: preflight };
   const times = sampleTimes(route, trips, stepM);
   const duration = times.at(-1);
-  let index = 0, frame, worst, maxDeflection = 0, done = false;
+  let index = 0, frame, worst, maxDeflection = 0, maxStructuralUse = 0, done = false;
   return {
     duration, total: trips.length,
     // Every playback mode consumes this same ordered sequence and stops at first failure.
@@ -126,13 +126,14 @@ export function createExperiment(design, counts = DEFAULT_TRAFFIC, { stepM = EXP
         const active = trafficAt(route, trips, time);
         const loads = active.map(({ memberId, position, fy }) => ({ memberId, position, fy }));
         const result = analyze({ loads, profile: true });
+        maxStructuralUse = Math.max(maxStructuralUse, result.maxUtilization ?? 0);
         const deflection = checkDeflection(result, verticalLimitM);
         frame = { time, active, result, arrived: trips.filter(trip => trip.exit <= time + EPS).length };
         if (!worst || result.maxUtilization > worst.result.maxUtilization) worst = frame;
         maxDeflection = Math.max(maxDeflection, deflection);
         done = !result.passed || index === times.length;
       }
-      return { frame, done, maxDeflection, maxRisk: worst?.result.maxUtilization ?? 0,
+      return { frame, done, maxDeflection, maxStructuralUse, maxRisk: worst?.result.maxUtilization ?? 0,
         worst: done ? worst : undefined, samples: index, total: trips.length };
     },
   };

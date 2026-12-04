@@ -360,3 +360,12 @@ button:focus-visible,
   @keyframes stride { from { transform: rotate(-10deg); } to { transform: rotate(10deg); } }
   @keyframes arrival { to { transform: scale(2.2); opacity: 0; } }
 }
+
+.mission-brief { padding: 12px 16px; margin-bottom: 14px; border: 1px solid #c6dcd4; border-radius: 12px; background: #f3f9f6; }
+.mission-switch, .budget-strip { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.mission-switch label, .budget-strip strong { color: #1d5045; font-weight: 750; }
+.mission-switch select { max-width: 100%; min-height: 44px; padding: 5px 8px; color: #213e44; font: inherit; }
+.mission-brief p { margin: 8px 0; line-height: 1.5; }
+.mission-brief details { padding: 4px 0; }
+.budget-strip { margin-top: 8px; }
+#mission-score { font-weight: 650; line-height: 1.6; }

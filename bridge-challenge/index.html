@@ -19,6 +19,16 @@
         </div>
         <span class="status-badge" id="connection-status">설계 준비</span>
       </header>
+      <section class="mission-brief" aria-label="미션 의뢰">
+        <div class="mission-switch"><label for="mission-select">미션 선택</label>
+          <select id="mission-select"></select><span id="mission-progress"></span></div>
+        <p id="mission-request"></p>
+        <details><summary>설계 조건과 기술 힌트</summary>
+          <p id="mission-advice"></p><p id="mission-knowledge" hidden></p>
+        </details>
+        <div class="budget-strip"><strong id="cost-label"></strong><span id="budget-label"></span>
+          <meter id="budget-meter" min="0" max="100" aria-label="권장 예산 사용률"></meter></div>
+      </section>
       <div class="traffic-toolbar">
         <button id="run-analysis" type="button">▶ 통행 실험</button>
         <label class="speed-label">재생 속도
@@ -55,10 +65,10 @@
             </pattern>
           </defs>
           <rect width="960" height="520" fill="#e3f6ff" />
-          <rect y="360" width="960" height="160" fill="#ccebd6" />
+          <g id="landscape"><rect y="360" width="960" height="160" fill="#ccebd6" />
           <path class="river" d="M160 390 Q240 370 320 390 T480 390 T640 390 T800 390 L800 440 L160 440Z" />
-          <rect class="grid" x="40" y="40" width="880" height="400" fill="url(#grid)" />
-          <g class="supports" aria-hidden="true">
+          </g><rect class="grid" x="40" y="40" width="880" height="400" fill="url(#grid)" />
+          <g id="bank-signs"><g class="supports" aria-hidden="true">
             <path d="M120 370 l-25 28 h50z" />
             <path d="M840 370 l-25 24 h50z" />
             <circle cx="825" cy="400" r="5" />
@@ -69,7 +79,7 @@
             <text x="120" y="330">시작</text><text class="support-kind" x="120" y="350">힌지</text>
             <text class="goal-label" x="840" y="330">도착</text><text class="support-kind goal-label" x="832" y="350">도로 연결</text>
           </g>
-          <g id="piers-layer"></g>
+          </g><g id="piers-layer"></g>
           <g id="members-layer"></g>
           <g id="nodes-layer"></g>
           <circle class="goal-ring" cx="840" cy="360" r="15" aria-hidden="true" />
@@ -127,6 +137,8 @@
         aria-labelledby="result-title">
         <h3 id="result-title">실험 결과</h3>
         <p id="result-summary">교량을 연결하고 구조해석을 시작해 보세요.</p>
+        <p id="mission-score" hidden></p>
+        <button id="next-mission" type="button" hidden>다음 미션</button>
         <ul id="failure-reasons"></ul>
         <div class="member-info" id="member-info">선택하기 도구로 부재를 누르면 길이와 힘을 확인할 수 있어요.</div>
         <div class="force-legend" aria-label="실험 결과 색상 설명">
@@ -147,6 +159,7 @@
           <li>마우스 휠로 확대·축소하고, 터치 화면에서는 두 손가락으로 확대·축소하거나 화면을 옮깁니다.</li>
           <li>한 칸은 1 m예요. 도로와 일반 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
           <li>통행 대상마다 중량을 하나의 수직 집중하중으로 옮겨 가며 계산해요. 갈림길에서는 도로 구간이 가장 적은 경로를 이용하고, 동률이면 먼저 설치한 구간을 따라가요.</li>
+          <li>점수는 교육용 단순화 모델이에요. 실제 교량의 공식 평가 기준과는 차이가 있어요. 예산을 넘어도 통행 실험과 승인을 받을 수 있어요.</li>
           <li>교육용 준정적 실험이에요. 자중·충격·진동·피로와 파손 후 붕괴는 계산하지 않아요. 끊어짐과 좌굴은 기준을 넘은 부재의 원인 표시예요. 도로 수직 변형의 게임 기준은 <span id="limit-mm"></span> mm예요.</li>
           <li>왼쪽 힌지는 수평·수직을, 오른쪽 롤러와 교각은 수직을 지지해요. 도로는 휨과 축력을, 일반 부재는 축력을 전달합니다.</li>
         </ul>

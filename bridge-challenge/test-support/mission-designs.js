@@ -1,0 +1,56 @@
+// Development fixtures use the same construction operations as pointer edits.
+import { addDesignMember, addPier, GRID_SIZE } from "../src/bridge-model.js";
+import { initialDesign, groundAt } from "../src/mission-design.js";
+
+// Distances are grid cells from the left bank. Each fixture is independent of the UI bundle.
+export const CASES = [
+  [{ piers: [4] }, { panels: 2 }],
+  [{ piers: [3, 7] }, { piers: [5], panels: 2 }],
+  [{ piers: [2] }, { panels: 4 }],
+  [{ panels: 2 }, { panels: 4, depth: -2 }],
+  [{ piers: [3, 11] }, { panels: 2 }],
+  [{ piers: [2, 4, 6, 8, 10, 12] }, { piers: [2, 4, 6, 9, 11, 12], panels: 2 }],
+  [{ piers: [4, 9, 14] }, { piers: [4, 9, 14], panels: 3 }],
+  [
+    { piers: [4, 14], panels: 2 },
+    { piers: [4, 14], panels: 3 },
+  ],
+];
+export function buildFixture(m, { piers = [], panels = 0, depth = 2 }) {
+  let design = initialDesign(m);
+  const deck = (i) => ({
+    x: m.supports[0].x + i * GRID_SIZE,
+    y: m.supports[0].y - (m.terrain.clearances.length && i > 0 && i < m.spanM ? GRID_SIZE : 0),
+  });
+  function take(result) {
+    if (!result.ok) throw Error(result.message);
+    design = result.design;
+  }
+  function link(a, b, type) {
+    take(addDesignMember(design, a, b, { type, snap: false }));
+  }
+  const joints = new Set([0, m.spanM, ...piers]);
+  if (m.terrain.clearances.length) {
+    joints.add(1);
+    joints.add(m.spanM - 1);
+  }
+  for (let i = panels || 6; i < m.spanM; i += panels || 6) joints.add(i);
+  const ordered = [...joints].sort((a, b) => a - b);
+  ordered.slice(1).forEach((i, k) => link(deck(ordered[k]), deck(i), "road"));
+  for (const i of piers) take(addPier(design, deck(i), { groundY: groundAt(m, deck(i).x), snap: false }));
+  if (panels) {
+    let previous;
+    for (let i = 0; i < m.spanM; i += panels) {
+      const end = Math.min(i + panels, m.spanM);
+      const apex = {
+        x: deck(i).x + Math.floor((end - i) / 2) * GRID_SIZE,
+        y: Math.min(deck(i).y, deck(end).y) - depth * GRID_SIZE,
+      };
+      link(deck(i), apex, "truss");
+      link(apex, deck(end), "truss");
+      if (previous) link(previous, apex, "truss");
+      previous = apex;
+    }
+  }
+  return design;
+}
