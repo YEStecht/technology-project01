@@ -117,11 +117,31 @@ button:disabled {
 #run-analysis { color: #fff; border: 0; background: linear-gradient(135deg, #307fb8, #35afa3); white-space: nowrap; }
 
 .tool-button.is-selected {
-  color: #fff;
-  border-color: #e85d72;
-  background: #e85d72;
-  box-shadow: 0 5px 14px rgba(232, 93, 114, 0.24);
+  color: #164c7e;
+  border-color: #287dce;
+  background: #e0f1ff;
 }
+
+.item-group { display: flex; flex-wrap: wrap; gap: 8px; }
+.item-slot {
+  display: grid;
+  place-items: center;
+  width: 55px;
+  height: 55px;
+  padding: 3px;
+  border: 2px solid #c5dbe9;
+  border-radius: 12px;
+  background: linear-gradient(#fff, #e9f3f9);
+  box-shadow: inset 0 1px #fff, 0 2px 4px #24455922;
+}
+.item-slot svg { width: 38px; height: 38px; pointer-events: none; }
+.item-slot.is-selected { box-shadow: inset 0 0 0 1px #fff, 0 2px 4px #287dce44; }
+.inventory-info { min-height: 1.5em; margin: 6px 0 2px; color: #456373; font-size: 0.92rem; }
+.inventory-info strong { margin-right: 5px; color: #254665; }
+.road-guide { margin: 0 0 8px; font-weight: 750; color: #215f54; }
+.goal-ring { fill: none; stroke: #18834b; stroke-width: 3px; pointer-events: none; }
+.support-labels .goal-label { fill: #146a3d; }
+.road-connected .goal-ring { stroke: #258256; stroke-width: 2px; }
 
 .design-canvas {
   padding: 0;

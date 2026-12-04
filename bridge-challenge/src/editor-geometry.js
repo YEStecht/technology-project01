@@ -1,7 +1,9 @@
-import { DEFAULT_EDIT_SETTINGS, MEMBER_TYPES, memberLength, snapDesignPoint } from "./bridge-model.js";
+import { DEFAULT_EDIT_SETTINGS, MEMBER_TYPES, memberLength, memberType, snapDesignPoint } from "./bridge-model.js";
 import { closestSegmentPoint, GEOMETRY_EPSILON } from "./bridge-geometry.js";
 
 export const FIT_VIEW = Object.freeze({ x: 0, y: 0, width: 960, height: 520 });
+// Keep both banks visible while giving the initial grid more screen space.
+export const BUILD_VIEW = Object.freeze({ x: 96, y: 70, width: 768, height: 416 });
 const WORKSPACE = { left: 40, right: 920, top: 40, bottom: DEFAULT_EDIT_SETTINGS.groundY };
 const { gridSize, maxRoadSlope, maxRoadLength, maxTrussLength } = DEFAULT_EDIT_SETTINGS;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -10,6 +12,11 @@ const inWorkspace = ({ x, y }) =>
 
 export const samePoint = (a, b) => memberLength(a, b) <= GEOMETRY_EPSILON;
 
+export function firstRoadStart(design, enabled) {
+  if (!enabled || design.members.some((member) => memberType(member) === MEMBER_TYPES.ROAD)) return null;
+  return design.nodes.find(({ id }) => id === "N1") ?? null;
+}
+
 export function pointerPoint(matrix, { x, y }) {
   const { a, b, c, d, e, f } = matrix;
   const determinant = a * d - b * c;
@@ -17,8 +24,8 @@ export function pointerPoint(matrix, { x, y }) {
 }
 
 export const pointerRadius = (matrix, type, picking = false) => {
-  const pixels = type === "touch" ? (picking ? 24 : 18) : (picking ? 11 : 10);
-  return Math.min(picking ? 46 : 30, pixels / Math.hypot(matrix.a, matrix.b));
+  const pixels = type === "touch" ? (picking ? 18 : 13) : (picking ? 11 : 9);
+  return Math.min(picking ? gridSize * 0.7 : gridSize * 0.48, pixels / Math.hypot(matrix.a, matrix.b));
 };
 
 export function memberSegments(design) {

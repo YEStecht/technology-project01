@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { addDesignMember, addPier, createDesign, DEFAULT_EDIT_SETTINGS, findRoadPath, memberLength, movePier } from "./bridge-model.js";
 import { selectFailureHints } from "./failure-hints.js";
 import { prepareStaticTest, runStaticTest } from "./editor-analysis.js";
-import { editorSnap, FIT_VIEW, hitDesign, memberEnd, moveView, pointerPoint, pointerRadius } from "./editor-geometry.js";
+import { BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, memberEnd, moveView, pointerPoint, pointerRadius } from "./editor-geometry.js";
 import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
 
 const point = (x, y) => ({ x, y });
@@ -157,4 +157,41 @@ test("정적 실험 안내는 도로 단절, 지지 부족, 해석 불안정과 
     const hint = selectFailureHints(runStaticTest(design, load)).find((item) => item.code === code);
     assert.match(hint?.cause ?? "", cause);
   }
+});
+
+test("빈 설계의 첫 도로는 시작 지지점을 사용하고 기존 설계에서는 자유롭게 시작한다", () => {
+  let design = createDesign();
+  const start = firstRoadStart(design, true);
+  assert.equal(start.id, "N1");
+  assert.equal(firstRoadStart(design, false), null);
+  design = add(design, start, point(360, 360), "road");
+  assert.equal(design.members[0].startNodeId, "N1");
+  assert.equal(firstRoadStart(design, true), null);
+});
+
+test("편집기 실험은 일반 부재로 연결된 교량에서도 실제 도로 경로가 필요하다", () => {
+  const requireRoad = { requireRoad: true };
+  let design = createDesign();
+  assert.equal(runStaticTest(design, 50000, requireRoad).failureDetails[0].code, "road_disconnected");
+  design = add(design, point(120, 360), point(360, 360), "road");
+  design = add(design, point(360, 360), point(600, 360), "truss");
+  design = add(design, point(600, 360), point(840, 360), "road");
+  assert.equal(runStaticTest(design, 50000, requireRoad).failureDetails[0].code, "road_disconnected");
+  const complete = mixedDesign();
+  assert.equal(runStaticTest(complete, 50000, requireRoad).analysisStatus, "completed");
+});
+
+test("초기 확대와 전체 보기에서 같은 절점을 선택하고 해석 결과가 같다", () => {
+  const design = mixedDesign();
+  const before = structuredClone(design);
+  const results = [FIT_VIEW, BUILD_VIEW].map((view) => {
+    const scale = 360 / view.width;
+    const matrix = { a: scale, b: 0, c: 0, d: scale, e: -view.x * scale, f: -view.y * scale };
+    const raw = pointerPoint(matrix, point(840 * scale + matrix.e - 3, 360 * scale + matrix.f));
+    assert.equal(editorSnap(design, raw, pointerRadius(matrix, "touch")).point.id, "N2");
+    assert.ok(pointerRadius(matrix, "touch") < DEFAULT_EDIT_SETTINGS.gridSize / 2);
+    return runStaticTest(design, 50000, { requireRoad: true });
+  });
+  assert.deepEqual(results[0], results[1]);
+  assert.deepEqual(design, before);
 });

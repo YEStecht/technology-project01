@@ -38,6 +38,7 @@
         </aside>
       </div>
 
+      <p class="road-guide" id="road-guide" role="status"></p>
       <p class="quick-result" id="quick-result" data-state="idle" role="status">교량을 연결하면 하중 실험을 시작할 수 있어요.</p>
 
       <div class="design-canvas" id="design-canvas" tabindex="0" aria-label="교량 설계 격자" aria-describedby="design-message">
@@ -62,11 +63,12 @@
           </g>
           <g class="support-labels" aria-hidden="true">
             <text x="120" y="330">시작</text><text class="support-kind" x="120" y="350">힌지</text>
-            <text x="840" y="330">도착</text><text class="support-kind" x="840" y="350">롤러</text>
+            <text class="goal-label" x="840" y="330">도착</text><text class="support-kind goal-label" x="832" y="350">도로 연결</text>
           </g>
           <g id="piers-layer"></g>
           <g id="members-layer"></g>
           <g id="nodes-layer"></g>
+          <circle class="goal-ring" cx="840" cy="360" r="15" aria-hidden="true" />
           <g id="load-layer"></g>
           <g id="hint-layer"></g>
           <g id="preview-layer"></g>
@@ -75,12 +77,22 @@
 
       <div class="design-footer">
         <div class="design-tools">
-          <div class="tool-group" role="group" aria-label="제작 도구">
-            <button class="tool-button is-selected" data-tool="road" type="button" aria-pressed="true">도로</button>
-            <button class="tool-button" data-tool="truss" type="button" aria-pressed="false">일반 부재</button>
-            <button class="tool-button" data-tool="pier" type="button" aria-pressed="false">교각</button>
-            <button class="tool-button" data-tool="select" type="button" aria-pressed="false">선택·삭제</button>
-            <button class="tool-button" data-tool="pan" type="button" aria-pressed="false">화면 이동</button>
+          <div class="inventory">
+            <div class="item-group" role="group" aria-label="건설 아이템">
+              <button class="tool-button item-slot is-selected" data-tool="road" type="button" aria-label="도로" aria-describedby="inventory-description" aria-pressed="true">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#253c55" d="m4 28 24-19 15 7-23 21-16-6z"/><path fill="#49667e" d="m4 27 24-19 15 7-23 18z"/><path stroke="#fff3bc" stroke-width="2.5" stroke-dasharray="5 4" d="m12 29 23-18"/></svg>
+              </button>
+              <button class="tool-button item-slot" data-tool="truss" type="button" aria-label="일반 부재" aria-describedby="inventory-description" aria-pressed="false">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#205082" d="M7 34 32 9l9 7v5L15 43l-8-4z"/><path fill="#66c0f3" d="M7 33 32 8l9 8-26 24z"/><path stroke="#286aa5" stroke-width="3" d="M13 34 36 13"/><circle cx="14" cy="34" r="2" fill="#d8f2ff"/><circle cx="35" cy="15" r="2" fill="#d8f2ff"/></svg>
+              </button>
+              <button class="tool-button item-slot" data-tool="pier" type="button" aria-label="교각" aria-describedby="inventory-description" aria-pressed="false">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#7b8b99" d="m14 12 15-5 8 5v27l-15 5-8-5z"/><path fill="#b9c6cd" d="M14 12l8 4v28l-8-5z"/><path fill="#dbe7eb" d="m8 11 22-7 12 6-21 8z"/><path fill="#a2afb9" d="m8 11 13 7 21-8v6l-21 8-13-7z"/></svg>
+              </button>
+              <button class="tool-button item-slot" data-tool="select" type="button" aria-label="선택·삭제" aria-describedby="inventory-description" aria-pressed="false">
+                <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#904975" d="M8 29 26 9q3-3 6 0l10 9q3 3 0 6L23 43H16l-8-8z"/><path fill="#ec91a7" d="m8 28 18-19q3-3 6 0l10 9q2 2 0 5L24 41h-8l-8-8z"/><path fill="#ffe4dc" d="m8 28 7-7 15 14-6 6h-8l-8-8z"/></svg>
+              </button>
+            </div>
+            <p class="inventory-info"><strong id="inventory-name">도로</strong> <span id="inventory-description">차량이 지나가는 길</span></p>
           </div>
           <div class="tool-group" role="group" aria-label="편집">
             <button id="delete-member" type="button" disabled>선택 삭제</button>
@@ -89,6 +101,7 @@
             <button id="reset-design" type="button" disabled>전체 초기화</button>
           </div>
           <div class="tool-group" role="group" aria-label="화면 보기">
+            <button class="tool-button" data-tool="pan" type="button" aria-pressed="false">화면 이동</button>
             <button id="toggle-grid" type="button" aria-pressed="true">격자 표시</button>
             <button id="zoom-out" type="button">− 축소</button>
             <button id="zoom-in" type="button">＋ 확대</button>
@@ -98,7 +111,6 @@
         </div>
         <p class="guide" id="design-message" role="status"></p>
         <div class="stats">
-          <span>현재 도구 <strong id="current-tool">도로</strong></span>
           <span>도로 <strong id="road-count">0</strong>구간</span>
           <span>일반 부재 <strong id="member-count">0</strong>구간</span>
           <span>교각 <strong id="pier-count">0</strong>개</span>

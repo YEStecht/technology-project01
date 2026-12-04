@@ -1,10 +1,10 @@
 import "./style.css";
 import {
   addDesignMember, addPier, createDesign, createEditHistory, DEFAULT_EDIT_SETTINGS,
-  GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
+  findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
-  editorSnap, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, samePoint,
+  BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, samePoint,
 } from "./editor-geometry.js";
 import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
 import { prepareStaticTest, runStaticTest } from "./editor-analysis.js";
@@ -28,7 +28,11 @@ let design = history.design;
 let tool = "road";
 let selected = null;
 let drag = null;
-let view = FIT_VIEW;
+let view = BUILD_VIEW;
+const startsEmpty = !design.members.length && !design.piers.length;
+let allowFirstRoad = startsEmpty;
+const editorTest = { requireRoad: true };
+const suggestedRoadStart = () => firstRoadStart(design, allowFirstRoad);
 let analysisResult = null;
 let analysisStale = false;
 let hintFadeTimer;
@@ -137,6 +141,7 @@ function renderAnalysis(setup) {
   }
   quick.dataset.state = state;
   quick.textContent = status;
+  quick.hidden = !result && !analysisStale && setup.error?.failureDetails[0].code === "road_disconnected";
   panel.dataset.state = state;
   $("#result-summary").textContent = summary;
   const hints = selectFailureHints(result);
@@ -226,7 +231,15 @@ function renderStructure() {
 
 function render() {
   renderStructure();
-  const setup = prepareStaticTest(design);
+  const roadConnected = Boolean(findRoadPath(design));
+  const setup = prepareStaticTest(design, editorTest);
+  const roadGuide = $("#road-guide");
+  roadGuide.textContent = roadConnected
+    ? "도로 연결 완료! 부재·교각으로 보강하거나 하중 실험을 해 보세요."
+    : suggestedRoadStart()
+      ? "첫 도로는 왼쪽 시작점에서 출발해요. 끝점을 누르거나 드래그해 설치하세요."
+      : "초록색 도착점까지 도로를 이어 보세요. 도로가 연결되면 하중을 전달할 수 있어요.";
+  svg.classList.toggle("road-connected", roadConnected);
   const badge = $("#connection-status");
   badge.textContent = setup.error ? "설계 중" : "실험 준비 완료";
   badge.classList.toggle("is-ready", !setup.error);
@@ -293,6 +306,13 @@ function beginDrag(pointer) {
   if (tool === "pan") return;
   if (tool === "select" || pointer.warning) {
     drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
+    if (drag.target?.kind === "member") {
+      const segment = memberSegments(design).find(({ member }) => member.id === drag.target.id);
+      previewLayer.replaceChildren(line(segment.a, segment.b, "selection-outline"));
+    } else if (drag.target?.kind === "pier") {
+      const pier = design.piers.find(({ id }) => id === drag.target.id);
+      previewLayer.replaceChildren(pierArt(nodeById(pier.topNodeId), pier.ground, "pier is-selected"));
+    }
     return;
   }
   if (tool === "pier") {
@@ -303,7 +323,7 @@ function beginDrag(pointer) {
       drag.nodeId = topNodeId;
       drag.offset = { x: top.x - point.x, y: top.y - point.y };
     }
-  } else drag.start = snapPoint(pointer, point).point;
+  } else drag.start = (tool === "road" && suggestedRoadStart()) || snapPoint(pointer, point).point;
   previewDrag(pointer);
 }
 
@@ -338,13 +358,26 @@ function previewDrag(pointer) {
     previewLayer.replaceChildren(...parts);
     return;
   }
-  const end = memberEnd(drag.start, snap, drag.tool);
-  const parts = [line(drag.start, end.point, `preview ${drag.tool}`)];
-  if (end.target || (!samePoint(drag.start, end.point) && !end.limited)) parts.push(circle(end.point, 11, "snap-marker"));
+  previewMember(drag.start, snap, drag.tool);
+}
+
+const isVerticalRoad = (start, snap, type) => type === "road" && !samePoint(start, snap.point) && Math.abs(start.x - snap.point.x) < 1e-7;
+
+function previewMember(start, snap, type) {
+  const end = memberEnd(start, snap, type);
+  if (isVerticalRoad(start, snap, type)) {
+    previewLayer.replaceChildren(circle(start, 7, "snap-marker"));
+    return;
+  }
+  const parts = [
+    line(start, end.point, `preview ${type}`),
+    circle(start, 7, "snap-marker"),
+    circle(end.point, 11, "snap-marker"),
+  ];
   if (end.limited) {
     parts.push(svgElement("text", {
       x: end.point.x, y: end.point.y - 14, class: "max-length-label", "text-anchor": "middle",
-    }, drag.tool === "road" ? "길이·경사 제한" : "길이 제한"));
+    }, type === "road" ? "길이·경사 제한" : "길이 제한"));
   }
   previewLayer.replaceChildren(...parts);
 }
@@ -378,7 +411,7 @@ function finishDrag(pointer) {
   }
   const end = memberEnd(action.start, snapped, action.tool);
   const road = action.tool === MEMBER_TYPES.ROAD;
-  if (road && end.limited && Math.abs(action.start.x - snapped.point.x) < 1e-7) {
+  if (isVerticalRoad(action.start, snapped, action.tool)) {
     guide("도로는 가로 방향으로도 길이가 있어야 해요.", true);
     return;
   }
@@ -411,12 +444,18 @@ svg.addEventListener("pointerdown", (event) => {
 svg.addEventListener("pointermove", (event) => {
   const pointer = readPointer(event);
   if (pointers.active) pointers.move(pointer);
-  else if (pointer.type !== "touch" && ["road", "truss", "pier"].includes(tool)) renderSnap(snapPoint(pointer));
+  else if (pointer.type === "mouse" && ["road", "truss", "pier"].includes(tool)) {
+    const start = tool === "road" && suggestedRoadStart();
+    if (start) previewMember(start, snapPoint(pointer), tool);
+    else renderSnap(snapPoint(pointer));
+  }
 });
 svg.addEventListener("pointerleave", () => { if (!pointers.active) cancelDrag(); });
 svg.addEventListener("pointerup", (event) => pointers.end(readPointer(event)));
 svg.addEventListener("pointercancel", (event) => pointers.end(readPointer(event), true));
 svg.addEventListener("lostpointercapture", (event) => pointers.end(readPointer(event), true));
+window.addEventListener("resize", () => pointers.reset());
+screen.orientation?.addEventListener("change", () => pointers.reset());
 svg.addEventListener("wheel", (event) => {
   event.preventDefault();
   if (pointers.active) return;
@@ -436,13 +475,30 @@ function setTool(next) {
     button.classList.toggle("is-selected", active);
     button.setAttribute("aria-pressed", active);
   });
-  $("#current-tool").textContent = tools[next][0];
-  guide(tools[next][1]);
+  showItem(next);
+  guide(next === "road" && suggestedRoadStart() ? "첫 도로의 끝점을 눌러 설치하세요." : tools[next][1]);
   render();
 }
 
-document.querySelectorAll("button[data-tool]").forEach((button) =>
-  button.addEventListener("click", () => setTool(button.dataset.tool)));
+function showItem(name) {
+  $("#inventory-name").textContent = tools[name][0];
+  $("#inventory-description").textContent = descriptions[name];
+}
+const descriptions = {
+  road: "차량이 지나가는 길",
+  truss: "교량을 지탱하는 구조물",
+  pier: "교량을 아래에서 받치는 기둥",
+  select: "설치한 구조물 제거",
+  pan: "캔버스의 보이는 위치 이동",
+};
+document.querySelectorAll("button[data-tool]").forEach((button) => {
+  const { tool: name } = button.dataset;
+  button.addEventListener("click", () => setTool(name));
+  button.addEventListener("focus", () => showItem(name));
+  button.addEventListener("blur", () => showItem(tool));
+  button.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") showItem(name); });
+  button.addEventListener("pointerleave", () => showItem(tool));
+});
 $("#delete-member").addEventListener("click", () => {
   if (!selected) return;
   pointers.reset();
@@ -459,8 +515,10 @@ $("#redo-design").addEventListener("click", () => {
 });
 $("#reset-design").addEventListener("click", () => {
   if (!window.confirm("도로, 일반 부재, 교각을 모두 지울까요?")) return;
-  pointers.reset();
+  allowFirstRoad = true;
   edit(() => ({ ok: true, design: createDesign() }), "설계를 초기화했어요.");
+  showView(BUILD_VIEW);
+  setTool("road");
 });
 $("#toggle-grid").addEventListener("click", (event) => {
   const grid = svg.querySelector(".grid");
@@ -484,7 +542,7 @@ $("#load-slider").addEventListener("input", () => {
   render();
 });
 $("#run-analysis").addEventListener("click", () => {
-  analysisResult = runStaticTest(design, loadN());
+  analysisResult = runStaticTest(design, loadN(), editorTest);
   analysisStale = false;
   selected = null;
   render();
@@ -513,5 +571,5 @@ document.addEventListener("keydown", (event) => {
     $(event.shiftKey ? "#redo-design" : "#undo-design").click();
   }
 });
-showView(FIT_VIEW);
+showView(BUILD_VIEW);
 setTool("road");
