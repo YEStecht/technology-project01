@@ -11,48 +11,20 @@
 
 <body>
   <main class="game-shell">
-    <section class="hero" aria-labelledby="game-title">
-      <div class="bridge-art" aria-hidden="true">
-        <span class="sun"></span><span class="cloud cloud-one"></span><span class="cloud cloud-two"></span>
-        <span class="tower tower-left"></span><span class="tower tower-right"></span>
-        <span class="cable"></span><span class="deck"></span><span class="water"></span>
-      </div>
-      <div class="hero-content">
-        <p class="eyebrow">교량 설계 미션</p>
-        <h1 id="game-title">Bridge Challenge</h1>
-        <p class="description">교량 구조 원리를 활용해 나만의 트러스 교량을 설계하고 하중 실험에 도전해 보세요.</p>
-        <button id="start-mission" type="button">미션 시작하기</button>
-      </div>
-    </section>
-
     <section class="design-zone" id="design-zone" aria-labelledby="design-title">
-      <div class="design-heading">
+      <header class="design-heading">
         <div>
-          <p class="step-label">DESIGN &amp; TEST</p>
-          <h2 id="design-title">교량 설계 화면</h2>
+          <h1>Bridge Challenge</h1>
+          <h2 id="design-title">교량 설계 에디터</h2>
         </div>
-        <span class="status-badge" id="mission-status">시작 대기</span>
-      </div>
-      <div class="toolbar" aria-label="설계 도구">
-        <div class="design-tools">
-          <div class="tool-group" role="group" aria-label="도구 선택">
-            <button class="tool-button is-selected" data-tool="draw" type="button" aria-pressed="true">✏️ 부재
-              그리기</button>
-            <button class="tool-button" data-tool="select" type="button" aria-pressed="false">👆 선택하기</button>
-          </div>
-          <div class="tool-group">
-            <button id="delete-member" type="button" disabled>선택 삭제</button>
-            <button id="undo-design" type="button" disabled>↶ 실행 취소</button>
-            <button id="reset-design" type="button">전체 초기화</button>
-          </div>
-        </div>
-        <div class="load-toolbar" aria-label="하중 설정과 실험">
-          <label for="load-slider">하중</label>
-          <input id="load-slider" type="range" min="10" max="200" step="10" value="50" />
-          <output id="load-value" for="load-slider">50 kN</output>
-          <button id="run-analysis" data-action="load-test" type="button" disabled>▶ 하중 실험</button>
-          <small id="load-point-message">양쪽 지지점을 먼저 연결해 주세요.</small>
-        </div>
+        <span class="status-badge" id="connection-status">설계 준비</span>
+      </header>
+      <div class="load-toolbar" aria-label="임시 정적 하중 설정과 실험">
+        <label for="load-slider">정적 하중</label>
+        <input id="load-slider" type="range" min="10" max="200" step="10" value="50" />
+        <output id="load-value" for="load-slider">50 kN</output>
+        <button id="run-analysis" data-action="load-test" type="button">▶ 하중 실험</button>
+        <small id="load-point-message" hidden></small>
       </div>
 
       <div class="hint-region" aria-label="설계 힌트 알림 영역">
@@ -68,25 +40,19 @@
 
       <p class="quick-result" id="quick-result" data-state="idle" role="status">교량을 연결하면 하중 실험을 시작할 수 있어요.</p>
 
-      <div class="design-canvas" id="design-canvas" tabindex="0" aria-label="교량 설계 격자">
-        <p class="connection-status" id="connection-status" role="status"></p>
+      <div class="design-canvas" id="design-canvas" tabindex="0" aria-label="교량 설계 격자" aria-describedby="design-message">
         <svg id="bridge-editor" viewBox="0 0 960 520" role="img" aria-labelledby="canvas-title canvas-desc">
           <title id="canvas-title">교량 설계 및 하중 실험 격자</title>
-          <desc id="canvas-desc">왼쪽 힌지와 오른쪽 롤러 지지점 사이에 트러스 부재를 그립니다.</desc>
+          <desc id="canvas-desc">하천 양쪽의 지지점 사이에 도로와 부재를 그리고 교각을 배치합니다.</desc>
           <defs>
             <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
               <circle cx="0" cy="0" r="2.2" fill="#75adbd" />
             </pattern>
           </defs>
-          <rect width="960" height="520" fill="#f4fcff" />
-          <rect y="360" width="960" height="160" fill="#d8f5ed" />
-          <path class="river" d="M160 390 Q240 370 320 390 T480 390 T640 390 T800 390 L800 520 L160 520Z" />
+          <rect width="960" height="520" fill="#e3f6ff" />
+          <rect y="360" width="960" height="160" fill="#ccebd6" />
+          <path class="river" d="M160 390 Q240 370 320 390 T480 390 T640 390 T800 390 L800 440 L160 440Z" />
           <rect class="grid" x="40" y="40" width="880" height="400" fill="url(#grid)" />
-          <g id="members-layer"></g>
-          <g id="preview-layer"></g>
-          <g id="load-layer"></g>
-          <g id="hint-layer"></g>
-          <g id="nodes-layer"></g>
           <g class="supports" aria-hidden="true">
             <path d="M120 370 l-25 28 h50z" />
             <path d="M840 370 l-25 24 h50z" />
@@ -98,17 +64,46 @@
             <text x="120" y="330">시작</text><text class="support-kind" x="120" y="350">힌지</text>
             <text x="840" y="330">도착</text><text class="support-kind" x="840" y="350">롤러</text>
           </g>
+          <g id="piers-layer"></g>
+          <g id="members-layer"></g>
+          <g id="nodes-layer"></g>
+          <g id="load-layer"></g>
+          <g id="hint-layer"></g>
+          <g id="preview-layer"></g>
         </svg>
       </div>
 
       <div class="design-footer">
-        <div class="stats" aria-live="polite">
-          <span>현재 도구 <strong id="current-tool">부재 그리기</strong></span>
-          <span>부재 <strong id="member-count">0</strong>개</span>
-          <span>총 길이 <strong id="total-length">0</strong>칸</span>
+        <div class="design-tools">
+          <div class="tool-group" role="group" aria-label="제작 도구">
+            <button class="tool-button is-selected" data-tool="road" type="button" aria-pressed="true">도로</button>
+            <button class="tool-button" data-tool="truss" type="button" aria-pressed="false">일반 부재</button>
+            <button class="tool-button" data-tool="pier" type="button" aria-pressed="false">교각</button>
+            <button class="tool-button" data-tool="select" type="button" aria-pressed="false">선택·삭제</button>
+            <button class="tool-button" data-tool="pan" type="button" aria-pressed="false">화면 이동</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="편집">
+            <button id="delete-member" type="button" disabled>선택 삭제</button>
+            <button id="undo-design" type="button" disabled>실행 취소</button>
+            <button id="redo-design" type="button" disabled>다시 실행</button>
+            <button id="reset-design" type="button" disabled>전체 초기화</button>
+          </div>
+          <div class="tool-group" role="group" aria-label="화면 보기">
+            <button id="toggle-grid" type="button" aria-pressed="true">격자 표시</button>
+            <button id="zoom-out" type="button">− 축소</button>
+            <button id="zoom-in" type="button">＋ 확대</button>
+            <button id="fit-view" type="button">전체 보기</button>
+            <output id="zoom-value" aria-label="화면 배율">100%</output>
+          </div>
         </div>
-        <p class="connection-note">※ 연결 완료와 구조 안전은 다릅니다. 해석에서는 왼쪽은 수평·수직을 잡는 힌지, 오른쪽은 수직만 잡는 롤러로 계산합니다.</p>
-        <p class="guide" id="design-message" role="status">미션 시작을 누른 뒤 첫 부재의 끝점을 선택하세요.</p>
+        <p class="guide" id="design-message" role="status"></p>
+        <div class="stats">
+          <span>현재 도구 <strong id="current-tool">도로</strong></span>
+          <span>도로 <strong id="road-count">0</strong>구간</span>
+          <span>일반 부재 <strong id="member-count">0</strong>구간</span>
+          <span>교각 <strong id="pier-count">0</strong>개</span>
+          <span>부재 총 길이 <strong id="total-length">0</strong>칸</span>
+        </div>
       </div>
 
       <section class="analysis-result" id="analysis-result" data-state="idle" aria-live="polite"
@@ -117,9 +112,10 @@
         <p id="result-summary">교량을 연결하고 구조해석을 시작해 보세요.</p>
         <ul id="failure-reasons"></ul>
         <div class="member-info" id="member-info">선택하기 도구로 부재를 누르면 길이와 힘을 확인할 수 있어요.</div>
-        <div class="force-legend" aria-label="부재 색상 설명">
+        <div class="force-legend" aria-label="실험 결과 색상 설명">
           <span><i class="tension-swatch"></i>인장: 잡아당기는 힘</span>
           <span><i class="compression-swatch"></i>압축: 누르는 힘</span>
+          <span><i class="bending-swatch"></i>도로 휨</span>
           <span><i class="failure-swatch"></i>허용 기준 초과</span>
         </div>
         <p class="buckling-help">좌굴은 가늘고 긴 부재가 압축을 받아 옆으로 휘는 현상이에요.</p>
@@ -128,12 +124,13 @@
       <details>
         <summary>조작 방법과 해석 가정 보기</summary>
         <ul>
-          <li>첫 부재는 시작점이 자동 선택됩니다. PC는 끝점을 클릭하고, 모바일은 같은 점을 두 번 누르세요.</li>
-          <li>그다음부터는 시작과 연결된 절점에서 다른 격자점까지 드래그하세요.</li>
-          <li>하중은 교량 중앙 부근의 절점에만 아래 방향으로 작용합니다.</li>
-          <li>교육용 가상 강재는 E=200 GPa, A=0.001 m², I=2×10⁻⁶ m⁴이며 1칸은 1 m입니다.</li>
-          <li>부재는 핀으로 연결되어 축방향 인장 또는 압축만 전달한다고 가정합니다.</li>
-          <li>교차점에 절점이 없으면 두 부재는 연결되지 않습니다.</li>
+          <li>도로와 일반 부재는 양 끝을 드래그해 그립니다. 초록색 원은 연결 위치예요.</li>
+          <li>교각은 한 번 눌러 배치하고, 교각 상단을 드래그해 옮깁니다.</li>
+          <li>선택·삭제 도구는 절점 사이의 구간 하나를 선택합니다. 선택 삭제를 눌러 확정하세요.</li>
+          <li>마우스 휠로 확대·축소하고, 터치 화면에서는 두 손가락으로 확대·축소하거나 화면을 옮깁니다.</li>
+          <li>한 칸은 1 m예요. 도로와 일반 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
+          <li>임시 정적 하중은 도로 경로 중앙 부근에 적용해요. 일반 부재만 사용한 교량은 중앙 부근 절점에 적용합니다.</li>
+          <li>왼쪽 힌지는 수평·수직을, 오른쪽 롤러와 교각은 수직을 지지해요. 도로는 휨과 축력을, 일반 부재는 축력을 전달합니다.</li>
         </ul>
       </details>
     </section>

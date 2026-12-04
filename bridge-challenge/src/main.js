@@ -1,347 +1,517 @@
 import "./style.css";
-import { GRID_SIZE, SUPPORTS, addFirstMember, addMember, clampMemberEnd, createDesign, isBridgeConnected, removeMember, snapToGrid, totalLength } from "./bridge-model.js";
-import { analyzeTruss, findLoadNode } from "./truss-analysis.js";
+import {
+  addDesignMember, addPier, createDesign, createEditHistory, DEFAULT_EDIT_SETTINGS,
+  GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
+} from "./bridge-model.js";
+import {
+  editorSnap, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, samePoint,
+} from "./editor-geometry.js";
+import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
+import { prepareStaticTest, runStaticTest } from "./editor-analysis.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
 
 const $ = (selector) => document.querySelector(selector);
 const svg = $("#bridge-editor");
-const membersLayer = $("#members-layer");
-const nodesLayer = $("#nodes-layer");
 const previewLayer = $("#preview-layer");
-const loadLayer = $("#load-layer");
-const hintLayer = $("#hint-layer");
 const message = $("#design-message");
-let design = createDesign();
-let history = [];
-let tool = "draw";
-let selectedId = null;
+const history = createEditHistory(createDesign());
+const tools = {
+  road: ["도로", "도로의 시작점에서 끝점까지 드래그하세요."],
+  truss: ["일반 부재", "가로, 세로 또는 대각선으로 부재를 드래그하세요."],
+  pier: ["교각", "눌러서 배치하고, 설치된 교각의 상단을 드래그해 옮기세요."],
+  select: ["선택·삭제", "부재 구간이나 교각을 눌러 선택하세요."],
+  pan: ["화면 이동", "캔버스를 드래그해 화면을 이동하세요."],
+};
+const alreadySnapped = { snap: false };
+let design = history.design;
+let tool = "road";
+let selected = null;
 let drag = null;
-let firstTouchEnd = null;
+let view = FIT_VIEW;
 let analysisResult = null;
 let analysisStale = false;
-let isAnalyzing = false;
-let hintResult = null;
-let hintFadeTimer = null;
+let hintFadeTimer;
 
 const hintVisibility = createHintVisibility({
-  showCard: () => {
-    window.clearTimeout(hintFadeTimer);
+  showCard() {
+    clearTimeout(hintFadeTimer);
     const card = $("#design-hints");
     card.hidden = false;
     $("#show-hint").hidden = true;
-    window.requestAnimationFrame(() => card.classList.add("is-visible"));
+    requestAnimationFrame(() => { if (!card.hidden) card.classList.add("is-visible"); });
   },
-  hideCard: (available) => {
-    window.clearTimeout(hintFadeTimer);
+  hideCard(available) {
+    clearTimeout(hintFadeTimer);
     const card = $("#design-hints");
     card.classList.remove("is-visible");
     $("#show-hint").hidden = !available;
-    hintFadeTimer = window.setTimeout(() => { card.hidden = true; }, 240);
+    if (available) hintFadeTimer = setTimeout(() => { card.hidden = true; }, 240);
+    else card.hidden = true;
   },
 });
 
-const svgPoint = (event) => {
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(svg.getScreenCTM().inverse());
-  return { x: Math.max(40, Math.min(920, snapToGrid(point.x))), y: Math.max(40, Math.min(440, snapToGrid(point.y))) };
-};
 const nodeById = (id) => design.nodes.find((node) => node.id === id);
-const samePoint = (a, b) => a?.x === b.x && a?.y === b.y;
-const svgElement = (name, attributes = {}) => {
-  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
-  Object.entries(attributes).forEach(([key, value]) => element.setAttribute(key, value));
-  return element;
-};
-const line = (a, b, className, id = "") => {
-  const element = svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: className });
-  if (id) element.dataset.memberId = id;
-  return element;
-};
-const formatNumber = (value, digits = 1) => Number(value).toFixed(digits).replace(/\.0$/, "");
+const number = (value, digits = 1) => Number(value.toFixed(digits)).toString();
 const loadN = () => Number($("#load-slider").value) * 1000;
+const clientPoint = (event) => ({ x: event.clientX, y: event.clientY });
+const worldPoint = (point) => pointerPoint(svg.getScreenCTM(), point);
+const pickRadius = (pointer) => pointerRadius(svg.getScreenCTM(), pointer.type, true);
+const snapPoint = (pointer, point = worldPoint(pointer), excludeNodeId) =>
+  editorSnap(design, point, pointerRadius(svg.getScreenCTM(), pointer.type), excludeNodeId);
 
-function renderPreview(start, requestedEnd) {
-  const { point, limited } = clampMemberEnd(start, requestedEnd);
-  const elements = [line(start, point, "preview")];
-  if (limited) {
-    const label = svgElement("text", { x: point.x + 10, y: point.y - 12, class: "max-length-label" });
-    label.textContent = "최대 길이";
-    elements.push(label);
+function svgElement(name, attributes, label) {
+  const element = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  if (label) element.textContent = label;
+  return element;
+}
+
+const line = (a, b, className, attributes = {}) =>
+  svgElement("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: className, ...attributes });
+const circle = (point, radius, className) => svgElement("circle", { cx: point.x, cy: point.y, r: radius, class: className });
+const listItem = (label) => Object.assign(document.createElement("li"), { textContent: label });
+const isSelected = (kind, id) => selected?.kind === kind && selected.id === id;
+const guide = (text, warning = false) => {
+  message.textContent = text;
+  message.classList.toggle("is-warning", warning);
+};
+
+function pierArt(top, ground, className, id) {
+  const group = svgElement("g", { class: className, ...(id && { "data-pier-id": id }) });
+  group.append(
+    line(top, ground, "pier-shaft"),
+    line({ x: ground.x - 14, y: ground.y }, { x: ground.x + 14, y: ground.y }, "pier-foot"),
+    line({ x: top.x - 12, y: top.y }, { x: top.x + 12, y: top.y }, "pier-cap"),
+  );
+  return group;
+}
+
+function renderLoad(target) {
+  const layer = $("#load-layer");
+  if (!target) {
+    layer.replaceChildren();
+    return;
   }
-  previewLayer.replaceChildren(...elements);
-  return point;
+  const { x, y } = target.point;
+  const top = Math.max(8, y - 76);
+  layer.replaceChildren(
+    line({ x, y: top }, { x, y: y - 16 }, "load-arrow"),
+    svgElement("path", { d: `M${x - 10} ${y - 28}L${x} ${y - 12}L${x + 10} ${y - 28}Z`, class: "load-arrow-head" }),
+    svgElement("text", { x: x + 13, y: top + 10, class: "load-label" }, `${loadN() / 1000} kN`),
+  );
 }
 
-function resultForMember(memberId) {
-  if (analysisResult?.analysisStatus !== "completed") return null;
-  const force = analysisResult.memberForces.find((item) => item.memberId === memberId);
-  const utilization = analysisResult.memberUtilizations.find((item) => item.memberId === memberId);
-  return force && utilization ? { ...force, ...utilization } : null;
-}
-
-function renderLoad(loadNode) {
-  if (!loadNode) { loadLayer.replaceChildren(); return; }
-  const arrowTop = Math.max(55, loadNode.y - 82);
-  const shaft = svgElement("line", { x1: loadNode.x, y1: arrowTop, x2: loadNode.x, y2: loadNode.y - 18, class: "load-arrow" });
-  const head = svgElement("path", { d: `M${loadNode.x - 11} ${loadNode.y - 32} L${loadNode.x} ${loadNode.y - 14} L${loadNode.x + 11} ${loadNode.y - 32}Z`, class: "load-arrow-head" });
-  const label = svgElement("text", { x: loadNode.x + 14, y: arrowTop + 12, class: "load-label" });
-  label.textContent = `${$("#load-slider").value} kN`;
-  loadLayer.replaceChildren(shaft, head, label);
-}
-
-function renderAnalysis() {
-  const panel = $("#analysis-result");
-  const summary = $("#result-summary");
-  const reasons = $("#failure-reasons");
-  reasons.replaceChildren();
-  if (!analysisResult) {
-    panel.dataset.state = "idle";
-    summary.textContent = "설계나 하중이 바뀌면 다시 구조해석해야 해요.";
-  } else if (analysisResult.analysisStatus !== "completed") {
-    panel.dataset.state = "failure";
-    summary.textContent = analysisResult.analysisStatus === "unstable" ? "❌ 구조 불안정 — 해석할 수 없어요." : "⚠️ 해석을 시작할 수 없어요.";
-    reasons.replaceChildren(...analysisResult.failureReasons.map((reason) => {
-      const item = document.createElement("li"); item.textContent = reason; return item;
-    }));
-  } else {
-    panel.dataset.state = analysisResult.passed ? "success" : "failure";
-    summary.textContent = analysisResult.passed
-      ? `✅ ${formatNumber(analysisResult.load / 1000)} kN 하중을 허용 기준 안에서 견뎠어요!`
-      : `❌ ${formatNumber(analysisResult.load / 1000)} kN에서 허용 기준을 넘은 부재가 있어요.`;
-    reasons.replaceChildren(...analysisResult.failureReasons.map((reason) => {
-      const item = document.createElement("li"); item.textContent = reason; return item;
-    }));
-  }
-  const memberHint = selectMemberHint(analysisResult, selectedId);
+function renderHintText() {
+  const memberHint = selected?.kind === "member" && selectMemberHint(analysisResult, selected.id);
   const hints = memberHint ? [memberHint] : selectFailureHints(analysisResult);
-  if (hints.length) {
-    $("#hint-cause").textContent = `원인: ${hints[0].cause}`;
-    $("#hint-text").textContent = hints[0].hint;
-    $("#additional-hints").replaceChildren(...hints.slice(1).map((hint) => {
-      const item = document.createElement("li");
-      item.textContent = `추가 확인: ${hint.cause} ${hint.hint}`;
-      return item;
-    }));
-  } else {
-    $("#additional-hints").replaceChildren();
-  }
-  if (!hints.length && hintResult !== null) {
-    hintResult = null;
-    hintVisibility.reset();
-  } else if (hints.length && analysisResult !== hintResult) {
-    hintResult = analysisResult;
-    hintVisibility.autoShow();
-  }
-  const detail = resultForMember(selectedId);
-  $("#member-info").textContent = detail
-    ? `${detail.memberId} · 길이 ${formatNumber(detail.length, 2)} m · ${detail.type === "tension" ? "인장(잡아당김)" : detail.type === "compression" ? "압축(누름)" : "힘 거의 없음"} · 축력 ${formatNumber(Math.abs(detail.force) / 1000, 2)} kN · 사용률 ${formatNumber(detail.utilization * 100, 1)}%`
-    : "선택하기 도구로 부재를 누르면 길이와 힘을 확인할 수 있어요.";
+  if (!hints.length) return;
+  $("#hint-cause").textContent = hints[0].cause;
+  $("#hint-text").textContent = hints[0].hint;
+  $("#additional-hints").replaceChildren(...hints.slice(1).map(({ cause, hint }) => listItem(`${cause} ${hint}`)));
 }
 
-function renderVisualHints() {
-  hintLayer.replaceChildren();
-  if (!analysisResult || analysisResult.passed) return;
-  const failedIds = [...new Set((analysisResult.failureDetails || []).map(({ memberId }) => memberId).filter(Boolean))];
-  const members = Object.fromEntries(design.members.map((member) => [member.id, member]));
-  hintLayer.replaceChildren(...failedIds.map((memberId) => {
-    const member = members[memberId];
-    if (!member) return svgElement("g");
-    const a = nodeById(member.startNodeId);
-    const b = nodeById(member.endNodeId);
-    const group = svgElement("g", { class: "warning-marker", "data-hint-member-id": memberId, role: "button", tabindex: "0", "aria-label": `${memberId} 실패 원인 보기` });
-    group.append(
-      svgElement("circle", { cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, r: 15 }),
-      svgElement("text", { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + 7 },),
-    );
-    group.lastChild.textContent = "!";
-    return group;
-  }));
-}
-
-function invalidateAnalysis() {
-  if (analysisResult) analysisStale = true;
-  analysisResult = null;
-}
-
-function renderQuickResult(connected, loadNode) {
+function renderAnalysis(setup) {
+  const panel = $("#analysis-result");
   const quick = $("#quick-result");
-  if (isAnalyzing) {
-    quick.dataset.state = "running";
-    quick.textContent = "⏳ 구조를 해석하고 있어요…";
-  } else if (analysisResult?.analysisStatus === "completed") {
-    quick.dataset.state = analysisResult.passed ? "success" : "failure";
-    quick.textContent = analysisResult.passed
-      ? `✅ ${formatNumber(analysisResult.load / 1000)} kN 하중 실험 성공!`
-      : `❌ ${formatNumber(analysisResult.load / 1000)} kN 하중에서 보강이 필요해요.`;
-  } else if (analysisResult) {
-    quick.dataset.state = "failure";
-    quick.textContent = analysisResult.analysisStatus === "unstable" ? "⚠️ 구조가 불안정해요." : "⚠️ 현재 설계를 해석할 수 없어요.";
-  } else if (analysisStale) {
-    quick.dataset.state = "stale";
-    quick.textContent = "🔄 설계나 하중이 바뀌었어요. 다시 실험해 주세요.";
-  } else if (!connected) {
-    quick.dataset.state = "idle";
-    quick.textContent = "양쪽 지지점을 연결하면 하중 실험을 시작할 수 있어요.";
-  } else if (!loadNode) {
-    quick.dataset.state = "idle";
-    quick.textContent = "교량 중앙 부근에 하중을 받을 절점을 만들어 주세요.";
-  } else {
-    quick.dataset.state = "ready";
-    quick.textContent = "하중을 설정하고 ▶ 하중 실험을 눌러 보세요.";
+  const result = analysisResult;
+  let state = setup.error ? "idle" : "ready";
+  let summary = "설계와 하중을 설정하고 실험을 실행해 보세요.";
+  let status = "정적 하중 실험을 시작할 수 있어요.";
+  if (setup.error) status = setup.error.failureReasons[0];
+  if (analysisStale) {
+    state = "stale";
+    summary = status = "설계나 하중이 바뀌었어요. 다시 실험해 주세요.";
   }
+  if (result) {
+    state = result.passed ? "success" : "failure";
+    if (result.analysisStatus === "completed") {
+      status = result.passed
+        ? `${result.load / 1000} kN 하중을 허용 기준 안에서 견뎠어요.`
+        : `${result.load / 1000} kN 하중에서 허용 기준을 넘은 구간이 있어요.`;
+      summary = `${status} 최대 사용률 ${number(result.maxUtilization * 100)}%`;
+    } else {
+      status = selectFailureHints(result)[0]?.cause ?? "현재 설계를 해석할 수 없어요.";
+      summary = "구조해석을 완료할 수 없어요.";
+    }
+  }
+  quick.dataset.state = state;
+  quick.textContent = status;
+  panel.dataset.state = state;
+  $("#result-summary").textContent = summary;
+  const hints = selectFailureHints(result);
+  const reasons = result?.analysisStatus === "completed" ? hints.map(({ cause }) => cause) : result?.failureReasons ?? [];
+  $("#failure-reasons").replaceChildren(...reasons.map(listItem));
+  renderHintText();
+}
+
+function memberInfo(forces, utilization) {
+  const info = $("#member-info");
+  if (selected?.kind === "pier") {
+    const pier = design.piers.find(({ id }) => id === selected.id);
+    info.textContent = `교각 ${pier.id} · 높이 ${number(pier.height / GRID_SIZE, 2)} m · 수직 지지`;
+    return;
+  }
+  const member = selected && design.members.find(({ id }) => id === selected.id);
+  if (!member) {
+    info.textContent = "선택·삭제 도구로 부재를 누르면 길이와 실험 결과를 볼 수 있어요.";
+    return;
+  }
+  const road = memberType(member) === MEMBER_TYPES.ROAD;
+  const a = nodeById(member.startNodeId);
+  const b = nodeById(member.endNodeId);
+  const detail = forces.get(member.id);
+  const ratio = utilization.get(member.id);
+  const parts = [`${road ? "도로" : "일반 부재"} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
+  if (detail && ratio) {
+    const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
+    parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
+    if (road) parts.push(`최대 휨 모멘트 ${number(Math.abs(detail.moment) / 1000, 2)} kN·m`);
+    parts.push(`사용률 ${number(ratio.utilization * 100)}%`);
+  }
+  info.textContent = parts.join(" · ");
+}
+
+function renderStructure() {
+  const forces = new Map(analysisResult?.memberForces?.map((force) => [force.memberId, force]));
+  const utilization = new Map(analysisResult?.memberUtilizations?.map((item) => [item.memberId, item]));
+  const risks = new Set(analysisResult?.riskMemberIds);
+  const pierTops = new Set(design.piers.map(({ topNodeId }) => topNodeId));
+  const members = [];
+  const warnings = [];
+  let roadCount = 0;
+  for (const { member, a, b } of memberSegments(design)) {
+    const road = memberType(member) === MEMBER_TYPES.ROAD;
+    if (road) roadCount += 1;
+    const force = forces.get(member.id);
+    const ratio = utilization.get(member.id);
+    const classes = ["member", road ? "road" : "truss"];
+    if (force && !road) classes.push(`is-${force.type}`);
+    if (road && Math.abs(force?.moment ?? 0) > 1e-6) classes.push("is-bending");
+    if (risks.has(member.id)) classes.push("is-failed");
+    if (ratio?.code === "bending_strength" && risks.has(member.id)) classes.push("is-bending-failed");
+    if (isSelected("member", member.id)) members.push(line(a, b, `selection-outline ${road ? "road" : "truss"}`));
+    if (!road && risks.has(member.id)) members.push(line(a, b, "risk-outline"));
+    members.push(line(a, b, classes.join(" "), {
+      "data-member-id": member.id,
+      ...(ratio && { "data-utilization": ratio.utilization }),
+    }));
+    if (risks.has(member.id)) {
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const marker = svgElement("g", {
+        class: "warning-marker", "data-hint-member-id": member.id, role: "button", tabindex: 0,
+        "aria-label": `${member.id} 구간 실패 원인 보기`,
+      });
+      marker.append(circle(mid, 14, "warning-dot"), svgElement("text", { x: mid.x, y: mid.y + 7 }, "!"));
+      warnings.push(marker);
+    }
+  }
+  $("#members-layer").replaceChildren(...members);
+  $("#hint-layer").replaceChildren(...warnings);
+  $("#piers-layer").replaceChildren(...design.piers.map((pier) => pierArt(
+    nodeById(pier.topNodeId), pier.ground, isSelected("pier", pier.id) ? "pier is-selected" : "pier", pier.id,
+  )));
+  $("#nodes-layer").replaceChildren(...design.nodes.map((node) => {
+    const className = node.fixed ? "node fixed" : pierTops.has(node.id) ? "node pier-node" : "node";
+    const element = circle(node, node.fixed ? 9 : 6, className);
+    element.dataset.nodeId = node.id;
+    return element;
+  }));
+  $("#road-count").textContent = roadCount;
+  $("#member-count").textContent = design.members.length - roadCount;
+  $("#pier-count").textContent = design.piers.length;
+  $("#total-length").textContent = number(totalLength(design) / GRID_SIZE);
+  memberInfo(forces, utilization);
 }
 
 function render() {
-  if (!design.members.length) {
-    drag = null; firstTouchEnd = null; previewLayer.replaceChildren();
+  renderStructure();
+  const setup = prepareStaticTest(design);
+  const badge = $("#connection-status");
+  badge.textContent = setup.error ? "설계 중" : "실험 준비 완료";
+  badge.classList.toggle("is-ready", !setup.error);
+  const loadPoint = $("#load-point-message");
+  loadPoint.hidden = Boolean(setup.error);
+  if (setup.target) {
+    loadPoint.textContent = setup.target.memberId
+      ? "도로 경로 중앙 부근에 임시 정적 하중을 적용해요."
+      : `중앙 절점 ${setup.target.nodeId}에 임시 정적 하중을 적용해요.`;
   }
-  const maxUtilization = analysisResult?.maxUtilization;
-  membersLayer.replaceChildren(...design.members.map((member) => {
-    const result = resultForMember(member.id);
-    const classes = ["member"];
-    if (result) {
-      if (result.type === "tension") classes.push("is-tension");
-      if (result.type === "compression") classes.push("is-compression");
-      if (result.utilization > 1) classes.push("is-failed");
-      if (result.utilization === maxUtilization) classes.push("is-critical");
-    }
-    if (selectedId === member.id) classes.push("selected");
-    return line(nodeById(member.startNodeId), nodeById(member.endNodeId), classes.join(" "), member.id);
-  }));
-  nodesLayer.replaceChildren(...design.nodes.map((node) =>
-    svgElement("circle", { cx: node.x, cy: node.y, r: node.fixed ? 10 : 7, class: `node${node.fixed ? " fixed" : ""}` })));
-  $("#member-count").textContent = design.members.length;
-  $("#total-length").textContent = formatNumber(totalLength(design) / GRID_SIZE);
-  $("#delete-member").disabled = !selectedId;
-  $("#undo-design").disabled = !history.length;
-
-  const connected = isBridgeConnected(design);
-  const loadNode = findLoadNode(design);
-  const connectionStatus = $("#connection-status");
-  connectionStatus.textContent = connected ? "✅ 양쪽 지지점 연결 완료!" : "⚠️ 오른쪽 도착 지지점까지 부재를 연결해 주세요!";
-  connectionStatus.classList.toggle("is-complete", connected);
-  $("#load-point-message").textContent = !connected
-    ? "양쪽 지지점을 먼저 연결해 주세요."
-    : loadNode ? `하중 위치: ${loadNode.id} 절점` : "중앙 부근에 절점이 필요해요.";
-  $("#run-analysis").disabled = !connected || !loadNode || isAnalyzing;
-  $("#run-analysis").textContent = isAnalyzing ? "⏳ 해석 중…" : "▶ 하중 실험";
-  renderLoad(loadNode);
-  renderAnalysis();
-  renderVisualHints();
-  renderQuickResult(connected, loadNode);
+  $("#delete-member").disabled = !selected;
+  $("#undo-design").disabled = !history.canUndo;
+  $("#redo-design").disabled = !history.canRedo;
+  $("#reset-design").disabled = !design.members.length && !design.piers.length;
+  renderLoad(setup.target);
+  renderAnalysis(setup);
 }
 
-function saveAndSet(next) {
-  history.push(structuredClone(design));
+function invalidateAnalysis() {
+  analysisStale ||= Boolean(analysisResult);
+  analysisResult = null;
+  hintVisibility.reset();
+}
+
+function updateDesign(next, label) {
   design = next;
-  selectedId = null;
+  selected = null;
   invalidateAnalysis();
+  guide(label);
   render();
 }
 
-function setTool(nextTool) {
-  tool = nextTool; selectedId = null; firstTouchEnd = null; previewLayer.replaceChildren();
-  document.querySelectorAll("[data-tool]").forEach((button) => {
-    const active = button.dataset.tool === tool;
+function edit(perform, label) {
+  const result = history.apply(perform);
+  if (result.ok) updateDesign(result.design, label);
+  else guide(result.message, true);
+}
+
+function showView(next) {
+  view = next;
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.width} ${view.height}`);
+  $("#zoom-value").value = `${Math.round(FIT_VIEW.width / view.width * 100)}%`;
+  $("#zoom-out").disabled = view.width >= FIT_VIEW.width;
+  $("#zoom-in").disabled = view.width <= FIT_VIEW.width / 4;
+}
+
+function selectTarget(target, warning = false) {
+  selected = target;
+  if (target) {
+    const label = target.kind === "pier" ? "교각" : "강조된 절점 사이 구간";
+    guide(`${label} ${target.id}${warning ? "의 실패 원인을 확인하세요." : "을 선택했어요. 선택 삭제로 지울 수 있어요."}`);
+  } else guide("부재 구간이나 교각을 눌러 선택하세요.");
+  render();
+  if (warning) hintVisibility.reopen();
+}
+
+function renderSnap(snap) {
+  previewLayer.replaceChildren(...(snap?.target ? [circle(snap.point, 12, "snap-marker")] : []));
+}
+
+function beginDrag(pointer) {
+  const point = worldPoint(pointer);
+  drag = { tool, from: pointer, previous: pointer };
+  if (tool === "pan") return;
+  if (tool === "select" || pointer.warning) {
+    drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
+    return;
+  }
+  if (tool === "pier") {
+    drag.pier = hitPier(design, point, pickRadius(pointer), true);
+    if (drag.pier) {
+      const { topNodeId } = design.piers.find(({ id }) => id === drag.pier.id);
+      const top = nodeById(topNodeId);
+      drag.nodeId = topNodeId;
+      drag.offset = { x: top.x - point.x, y: top.y - point.y };
+    }
+  } else drag.start = snapPoint(pointer, point).point;
+  previewDrag(pointer);
+}
+
+function dragPoint(pointer) {
+  const point = worldPoint(pointer);
+  if (drag.offset) {
+    point.x += drag.offset.x;
+    point.y += drag.offset.y;
+  }
+  return snapPoint(pointer, point, drag.nodeId);
+}
+
+function previewDrag(pointer) {
+  if (drag.tool === "pan") {
+    showView(moveView(view, worldPoint(drag.previous), worldPoint(pointer)));
+    drag.previous = pointer;
+    return;
+  }
+  if (drag.tool === "select" || drag.from.warning) return;
+  const snap = dragPoint(pointer);
+  if (drag.tool === "pier") {
+    const { point } = snap;
+    const ground = { x: point.x, y: DEFAULT_EDIT_SETTINGS.groundY };
+    const parts = [pierArt(point, ground, "pier pier-preview")];
+    if (drag.nodeId) {
+      for (const { a, b } of memberSegments(design)) {
+        if (a.id === drag.nodeId) parts.push(line(point, b, "preview"));
+        if (b.id === drag.nodeId) parts.push(line(a, point, "preview"));
+      }
+    }
+    parts.push(circle(point, 11, "snap-marker"));
+    previewLayer.replaceChildren(...parts);
+    return;
+  }
+  const end = memberEnd(drag.start, snap, drag.tool);
+  const parts = [line(drag.start, end.point, `preview ${drag.tool}`)];
+  if (end.target || (!samePoint(drag.start, end.point) && !end.limited)) parts.push(circle(end.point, 11, "snap-marker"));
+  if (end.limited) {
+    parts.push(svgElement("text", {
+      x: end.point.x, y: end.point.y - 14, class: "max-length-label", "text-anchor": "middle",
+    }, drag.tool === "road" ? "길이·경사 제한" : "길이 제한"));
+  }
+  previewLayer.replaceChildren(...parts);
+}
+
+function cancelDrag() {
+  drag = null;
+  previewLayer.replaceChildren();
+}
+
+function finishDrag(pointer) {
+  const action = drag;
+  if (!action) return;
+  const moved = memberLength(action.from, pointer) >= 4;
+  if (action.tool === "pan") {
+    previewDrag(pointer);
+    cancelDrag();
+    return;
+  }
+  const snapped = action.tool !== "select" && !action.from.warning ? dragPoint(pointer) : null;
+  cancelDrag();
+  if (action.from.warning || action.tool === "select") {
+    if (!moved) selectTarget(action.target, Boolean(action.from.warning));
+    return;
+  }
+  if (action.tool === "pier") {
+    if (!action.pier) edit((current) => addPier(current, snapped.point, alreadySnapped), "교각을 설치했어요.");
+    else if (moved && !samePoint(nodeById(action.nodeId), snapped.point)) {
+      edit((current) => movePier(current, action.pier.id, snapped.point, alreadySnapped), "연결된 부재와 함께 교각을 옮겼어요.");
+    }
+    return;
+  }
+  const end = memberEnd(action.start, snapped, action.tool);
+  const road = action.tool === MEMBER_TYPES.ROAD;
+  if (road && end.limited && Math.abs(action.start.x - snapped.point.x) < 1e-7) {
+    guide("도로는 가로 방향으로도 길이가 있어야 해요.", true);
+    return;
+  }
+  edit((current) => addDesignMember(current, action.start, end.point, { ...alreadySnapped, type: action.tool }),
+    end.limited ? "허용 범위까지 그렸어요." : road ? "도로를 추가했어요." : "일반 부재를 추가했어요.");
+}
+
+const pointers = createPointerInteraction({
+  begin: beginDrag,
+  update: previewDrag,
+  finish: finishDrag,
+  cancel: cancelDrag,
+  navigate(before, after) {
+    const previous = pinchGeometry(before);
+    const next = pinchGeometry(after);
+    showView(moveView(view, worldPoint(previous.center), worldPoint(next.center), next.distance / previous.distance));
+  },
+});
+const readPointer = (event) => ({
+  ...clientPoint(event), id: event.pointerId, type: event.pointerType,
+  warning: event.target.closest("[data-hint-member-id]")?.dataset.hintMemberId,
+});
+svg.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const pointer = readPointer(event);
+  svg.setPointerCapture(event.pointerId);
+  pointers.down(pointer);
+});
+svg.addEventListener("pointermove", (event) => {
+  const pointer = readPointer(event);
+  if (pointers.active) pointers.move(pointer);
+  else if (pointer.type !== "touch" && ["road", "truss", "pier"].includes(tool)) renderSnap(snapPoint(pointer));
+});
+svg.addEventListener("pointerleave", () => { if (!pointers.active) cancelDrag(); });
+svg.addEventListener("pointerup", (event) => pointers.end(readPointer(event)));
+svg.addEventListener("pointercancel", (event) => pointers.end(readPointer(event), true));
+svg.addEventListener("lostpointercapture", (event) => pointers.end(readPointer(event), true));
+svg.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  if (pointers.active) return;
+  const size = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
+  const at = worldPoint(clientPoint(event));
+  showView(moveView(view, at, at, Math.exp(-event.deltaY * size / 450)));
+  cancelDrag();
+}, { passive: false });
+
+function setTool(next) {
+  pointers.reset();
+  selected = null;
+  tool = next;
+  svg.dataset.activeTool = next;
+  document.querySelectorAll("button[data-tool]").forEach((button) => {
+    const active = button.dataset.tool === next;
     button.classList.toggle("is-selected", active);
     button.setAttribute("aria-pressed", active);
   });
-  $("#current-tool").textContent = tool === "draw" ? "부재 그리기" : "선택하기";
-  message.textContent = tool === "draw"
-    ? (design.members.length ? "연결된 절점에서 다른 격자점까지 드래그하세요." : "왼쪽 시작점은 자동 선택됐어요. PC는 끝점을 클릭하고, 모바일은 같은 점을 두 번 누르세요.")
-    : "확인하거나 삭제할 부재를 눌러 선택하세요.";
+  $("#current-tool").textContent = tools[next][0];
+  guide(tools[next][1]);
   render();
 }
 
-svg.addEventListener("pointerdown", (event) => {
-  const warning = event.target.closest?.("[data-hint-member-id]");
-  if (warning) {
-    event.preventDefault();
-    selectedId = warning.dataset.hintMemberId;
-    message.textContent = "강조된 부재의 실패 원인과 설계 힌트를 확인해 보세요.";
-    render();
-    hintVisibility.reopen();
-    return;
-  }
-  if (tool === "select") {
-    selectedId = event.target.dataset.memberId || null;
-    message.textContent = selectedId ? "부재를 선택했어요. 아래에서 힘과 사용률을 확인하세요." : "선 위를 눌러 부재를 선택하세요.";
-    render(); return;
-  }
-  event.preventDefault();
-  svg.setPointerCapture(event.pointerId);
-  if (!design.members.length) {
-    drag = { pointerId: event.pointerId, firstMember: true, pointerType: event.pointerType };
-    drag.end = renderPreview(SUPPORTS[0], svgPoint(event)); return;
-  }
-  drag = { pointerId: event.pointerId, start: svgPoint(event) };
-  drag.end = renderPreview(drag.start, drag.start);
-});
-svg.addEventListener("pointermove", (event) => {
-  if (tool === "draw" && !design.members.length && event.pointerType !== "touch" && !drag) {
-    renderPreview(SUPPORTS[0], svgPoint(event)); return;
-  }
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  event.preventDefault();
-  if (drag.firstMember) {
-    drag.end = renderPreview(SUPPORTS[0], svgPoint(event)); return;
-  }
-  drag.end = renderPreview(drag.start, svgPoint(event));
-});
-const finishDrag = (event) => {
-  if (!drag || drag.pointerId !== event.pointerId) return;
-  if (drag.firstMember && drag.pointerType === "touch" && !samePoint(firstTouchEnd, drag.end)) {
-    firstTouchEnd = drag.end; drag = null;
-    renderPreview(SUPPORTS[0], firstTouchEnd);
-    message.textContent = "이 격자점에 설치하려면 같은 위치를 한 번 더 눌러 주세요."; return;
-  }
-  const result = drag.firstMember ? addFirstMember(design, drag.end) : addMember(design, drag.start, drag.end);
-  drag = null; firstTouchEnd = null; previewLayer.replaceChildren(); message.textContent = result.message;
-  if (result.ok) saveAndSet(result.design);
-};
-svg.addEventListener("pointerup", finishDrag);
-svg.addEventListener("pointercancel", () => { drag = null; if (!firstTouchEnd) previewLayer.replaceChildren(); });
-
-document.querySelectorAll("[data-tool]").forEach((button) => button.addEventListener("click", () => setTool(button.dataset.tool)));
+document.querySelectorAll("button[data-tool]").forEach((button) =>
+  button.addEventListener("click", () => setTool(button.dataset.tool)));
 $("#delete-member").addEventListener("click", () => {
-  if (!selectedId) return;
-  saveAndSet(removeMember(design, selectedId)); message.textContent = "선택한 부재를 삭제했어요.";
+  if (!selected) return;
+  pointers.reset();
+  if (selected.kind === "pier") edit((current) => removePier(current, selected.id), "선택한 교각을 삭제했어요.");
+  else edit((current) => ({ ok: true, design: removeMember(current, selected.id) }), "강조된 구간을 삭제했어요.");
 });
 $("#undo-design").addEventListener("click", () => {
-  if (!history.length) return;
-  design = history.pop(); selectedId = null; invalidateAnalysis(); message.textContent = "바로 전 작업으로 돌아갔어요."; render();
+  pointers.reset();
+  updateDesign(history.undo(), "이전 설계로 돌아갔어요.");
+});
+$("#redo-design").addEventListener("click", () => {
+  pointers.reset();
+  updateDesign(history.redo(), "취소한 편집을 다시 적용했어요.");
 });
 $("#reset-design").addEventListener("click", () => {
-  if (!design.members.length) return;
-  saveAndSet(createDesign()); message.textContent = "설계를 처음 상태로 되돌렸어요.";
+  if (!window.confirm("도로, 일반 부재, 교각을 모두 지울까요?")) return;
+  pointers.reset();
+  edit(() => ({ ok: true, design: createDesign() }), "설계를 초기화했어요.");
 });
+$("#toggle-grid").addEventListener("click", (event) => {
+  const grid = svg.querySelector(".grid");
+  const visible = grid.classList.toggle("is-hidden") === false;
+  event.currentTarget.setAttribute("aria-pressed", visible);
+  event.currentTarget.textContent = visible ? "격자 표시" : "격자 숨김";
+});
+
+function zoomFromCenter(factor) {
+  pointers.reset();
+  const center = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
+  showView(moveView(view, center, center, factor));
+}
+
+$("#zoom-out").addEventListener("click", () => zoomFromCenter(0.8));
+$("#zoom-in").addEventListener("click", () => zoomFromCenter(1.25));
+$("#fit-view").addEventListener("click", () => { pointers.reset(); showView(FIT_VIEW); });
 $("#load-slider").addEventListener("input", () => {
-  $("#load-value").textContent = `${$("#load-slider").value} kN`;
-  invalidateAnalysis(); render();
+  $("#load-value").value = `${loadN() / 1000} kN`;
+  invalidateAnalysis();
+  render();
 });
-$("#run-analysis").addEventListener("click", async () => {
-  if (isAnalyzing) return;
-  const loadNode = findLoadNode(design);
-  isAnalyzing = true;
-  render();
-  await new Promise((resolve) => window.requestAnimationFrame(resolve));
-  analysisResult = analyzeTruss(design, { loadN: loadN(), loadNodeId: loadNode?.id });
+$("#run-analysis").addEventListener("click", () => {
+  analysisResult = runStaticTest(design, loadN());
   analysisStale = false;
-  isAnalyzing = false;
+  selected = null;
   render();
+  if (analysisResult.passed) hintVisibility.reset();
+  else hintVisibility.autoShow();
 });
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());
+
+svg.addEventListener("keydown", (event) => {
+  const id = event.target.closest("[data-hint-member-id]")?.dataset.hintMemberId;
+  if (id && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    selectTarget({ kind: "member", id }, true);
+    svg.querySelector(`[data-hint-member-id="${id}"]`)?.focus({ preventScroll: true });
+  }
+});
 document.addEventListener("keydown", (event) => {
-  if ((event.key === "Delete" || event.key === "Backspace") && selectedId) $("#delete-member").click();
-  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") { event.preventDefault(); $("#undo-design").click(); }
+  if (event.target.closest("input, textarea, [contenteditable]")) return;
+  if ((event.key === "Delete" || event.key === "Backspace") && selected) {
+    event.preventDefault();
+    $("#delete-member").click();
+  }
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    event.preventDefault();
+    $(event.shiftKey ? "#redo-design" : "#undo-design").click();
+  }
 });
-$("#start-mission").addEventListener("click", () => {
-  $("#mission-status").textContent = "설계 중";
-  $("#mission-status").classList.add("is-ready");
-  $("#design-zone").classList.add("is-active");
-  message.textContent = "왼쪽 시작점은 자동 선택됐어요. PC는 끝점을 클릭하고, 모바일은 같은 점을 두 번 누르세요.";
-  $("#design-zone").scrollIntoView({ behavior: "smooth", block: "start" });
-  window.setTimeout(() => $("#design-canvas").focus({ preventScroll: true }), 450);
-});
-render();
+showView(FIT_VIEW);
+setTool("road");

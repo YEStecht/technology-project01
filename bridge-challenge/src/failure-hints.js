@@ -1,4 +1,20 @@
 const HINTS = {
+  empty_design: {
+    cause: "하중을 받을 부재가 없어요.",
+    hint: "도로 또는 일반 부재를 드래그해서 그려 보세요.",
+  },
+  road_disconnected: {
+    cause: "양쪽 지지점 사이의 도로가 끊어져 있어요.",
+    hint: "도로 도구로 끊어진 구간을 이어 보세요.",
+  },
+  insufficient_support: {
+    cause: "연결된 구조에 필요한 지지가 부족해요.",
+    hint: "양쪽 지지점에 연결하거나 연결된 구조 아래에 교각을 배치해 보세요.",
+  },
+  disconnected_structure: {
+    cause: "교량에 연결되지 않은 부재나 교각이 있어요.",
+    hint: "떨어진 부재나 교각을 교량의 절점에 연결해 보세요.",
+  },
   disconnected: {
     cause: "양쪽 지지점 사이의 부재 경로가 끊어져 있어요.",
     hint: "오른쪽 도착 지지점까지 부재가 이어져 있는지 확인해 보세요.",
@@ -33,7 +49,7 @@ const HINTS = {
   },
 };
 
-const PRIORITY = ["disconnected", "unstable", "buckling", "bending_strength", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "tension_strength", "compression_strength", "load_point", "numeric_error"];
 const NEUTRAL = {
   cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
   hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",

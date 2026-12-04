@@ -12,6 +12,11 @@ function projection(a, b, point) {
   return (direction.x * offset.x + direction.y * offset.y) / length ** 2;
 }
 
+export function closestSegmentPoint(a, b, point) {
+  const position = a.x === b.x && a.y === b.y ? 0 : Math.max(0, Math.min(1, projection(a, b, point)));
+  return { x: a.x + (b.x - a.x) * position, y: a.y + (b.y - a.y) * position, position };
+}
+
 export function interiorPosition(a, b, point) {
   const length = memberLength(a, b);
   if (Math.abs(cross(delta(a, b), delta(a, point))) > GEOMETRY_EPSILON * length) return null;

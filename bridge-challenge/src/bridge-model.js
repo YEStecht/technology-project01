@@ -195,6 +195,10 @@ export function snapDesignPoint(design, point, options = {}) {
   };
 }
 
+// The editor can supply an exact point projected onto a member.
+const editPoint = (design, point, settings) =>
+  settings.snap === false ? point : snapDesignPoint(design, point, settings);
+
 function nodeAt(design, point, allocateId) {
   const existing = closestNode(design, point, GEOMETRY_EPSILON);
   if (existing) return existing;
@@ -267,8 +271,8 @@ export function addDesignMember(design, start, end, options = {}) {
   if (!Object.values(MEMBER_TYPES).includes(type) || !finitePoint(start) || !finitePoint(end)) {
     return failure("invalid_member", "부재 종류와 끝점을 확인해 주세요.");
   }
-  const a = snapDesignPoint(design, start, settings);
-  const b = snapDesignPoint(design, end, settings);
+  const a = editPoint(design, start, settings);
+  const b = editPoint(design, end, settings);
   const length = memberLength(a, b);
   const error = validateMember(a, b, type, length, settings);
   if (error) return error;
@@ -294,7 +298,7 @@ export function addPier(design, point, options = {}) {
   const settings = { ...DEFAULT_EDIT_SETTINGS, ...options };
   if (!validSettings(settings)) return invalidSettings();
   if (!finitePoint(point)) return failure("invalid_pier", "교각 위치를 확인해 주세요.");
-  const top = snapDesignPoint(design, point, settings);
+  const top = editPoint(design, point, settings);
   const geometry = pierGeometry(top, settings.groundY);
   if (!(geometry.height > GEOMETRY_EPSILON) || !Number.isFinite(geometry.height)) {
     return failure("pier_height", "교각 상단은 지면보다 높아야 해요.");
@@ -320,7 +324,7 @@ export function movePier(design, pierId, point, options = {}) {
   if (!validSettings(settings)) return invalidSettings();
   const node = draft.nodes.find(({ id }) => id === pier.topNodeId);
   const otherNodes = { nodes: draft.nodes.filter(({ id }) => id !== node.id) };
-  const top = snapDesignPoint(draft, point, settings);
+  const top = editPoint(draft, point, settings);
   if (closestNode(otherNodes, top, GEOMETRY_EPSILON)) return failure("node_collision", "기존 절점과 겹치는 위치예요.");
   const geometry = pierGeometry(top, settings.groundY);
   if (!(geometry.height > GEOMETRY_EPSILON) || !Number.isFinite(geometry.height)) {
