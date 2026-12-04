@@ -1,13 +1,16 @@
+import { GEOMETRY_EPSILON, interiorPosition, memberLength, segmentIntersection } from "./bridge-geometry.js";
+
+export { memberLength };
+
 export const GRID_SIZE = 40;
 export const MAX_MEMBER_LENGTH = 280;
 export const SUPPORTS = [
-  { id: "N1", x: 120, y: 360, fixed: true },
-  { id: "N2", x: 840, y: 360, fixed: true },
+  { id: "N1", x: 120, y: 360, fixed: true, restraints: { x: true, y: true, rotation: false } },
+  { id: "N2", x: 840, y: 360, fixed: true, restraints: { x: false, y: true, rotation: false } },
 ];
 
-export const createDesign = () => ({ nodes: SUPPORTS.map((node) => ({ ...node })), members: [] });
+export const createDesign = () => ({ nodes: structuredClone(SUPPORTS), members: [], piers: [] });
 export const snapToGrid = (value) => Math.round(value / GRID_SIZE) * GRID_SIZE;
-export const memberLength = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
 export function clampMemberEnd(start, end) {
   const snapped = { x: snapToGrid(end.x), y: snapToGrid(end.y) };
   if (memberLength(start, snapped) <= MAX_MEMBER_LENGTH) return { point: snapped, limited: false };
@@ -22,7 +25,19 @@ export function clampMemberEnd(start, end) {
   }
   return { point, limited: true };
 }
-const nextId = (items, prefix) => `${prefix}${Math.max(0, ...items.map(({ id }) => Number(id.slice(1)))) + 1}`;
+function idGenerator(prefix, ids) {
+  const used = new Set(ids);
+  let number = 0;
+  return () => {
+    let id;
+    do { id = `${prefix}${++number}`; } while (used.has(id));
+    used.add(id);
+    return id;
+  };
+}
+
+const nextId = (items, prefix) => idGenerator(prefix, items.map(({ id }) => id))();
+const memberIds = (members) => idGenerator("M", members.flatMap(({ id, sourceMemberId }) => [id, sourceMemberId]));
 
 export function connectedNodeIds(design, startId = "N1") {
   const adjacency = new Map(design.nodes.map(({ id }) => [id, []]));
@@ -82,19 +97,301 @@ export function addMember(design, start, end) {
   const duplicate = next.members.some(({ startNodeId, endNodeId }) =>
     (startNodeId === nodeA.id && endNodeId === nodeB.id) || (startNodeId === nodeB.id && endNodeId === nodeA.id));
   if (duplicate) return { ok: false, message: "이미 같은 위치에 부재가 있어요." };
-  next.members.push({ id: nextId(next.members, "M"), startNodeId: nodeA.id, endNodeId: nodeB.id });
+  next.members.push({ id: memberIds(next.members)(), startNodeId: nodeA.id, endNodeId: nodeB.id });
   return { ok: true, design: next, message: "부재를 추가했어요." };
 }
 
 export function removeMember(design, memberId) {
   const next = structuredClone(design);
   next.members = next.members.filter(({ id }) => id !== memberId);
-  const used = new Set(next.members.flatMap(({ startNodeId, endNodeId }) => [startNodeId, endNodeId]));
-  next.nodes = next.nodes.filter(({ fixed, id }) => fixed || used.has(id));
+  pruneNodes(next);
   return next;
 }
 
 export function totalLength(design) {
   const byId = Object.fromEntries(design.nodes.map((node) => [node.id, node]));
   return design.members.reduce((sum, member) => sum + memberLength(byId[member.startNodeId], byId[member.endNodeId]), 0);
+}
+
+export const MEMBER_TYPES = Object.freeze({ TRUSS: "truss", ROAD: "road" });
+export const DEFAULT_EDIT_SETTINGS = Object.freeze({
+  gridSize: GRID_SIZE,
+  snapDistance: 12,
+  maxTrussLength: MAX_MEMBER_LENGTH,
+  maxRoadLength: MAX_MEMBER_LENGTH,
+  maxRoadSlope: 1,
+  groundY: 440,
+});
+
+export const memberType = (member) => member.type ?? MEMBER_TYPES.TRUSS;
+
+const pierRestraints = { x: false, y: true, rotation: false };
+
+export function nodeRestraints(node) {
+  return node.restraints ?? SUPPORTS.find(({ id }) => id === node.id)?.restraints ?? {};
+}
+
+export function findRoadPath(design, startId = "N1", endId = "N2") {
+  const adjacency = new Map(design.nodes.map(({ id }) => [id, []]));
+  if (!adjacency.has(startId) || !adjacency.has(endId)) return null;
+  for (const member of design.members) {
+    if (memberType(member) !== MEMBER_TYPES.ROAD) continue;
+    const { id, startNodeId, endNodeId } = member;
+    adjacency.get(startNodeId)?.push({ nodeId: endNodeId, memberId: id });
+    adjacency.get(endNodeId)?.push({ nodeId: startNodeId, memberId: id });
+  }
+  const previous = new Map([[startId, null]]);
+  const queue = [startId];
+  for (const id of queue) {
+    if (id === endId) {
+      const nodeIds = [id];
+      const memberIds = [];
+      for (let step = previous.get(id); step; step = previous.get(step.from)) {
+        nodeIds.push(step.from);
+        memberIds.push(step.memberId);
+      }
+      return { nodeIds: nodeIds.reverse(), memberIds: memberIds.reverse() };
+    }
+    for (const { nodeId, memberId } of adjacency.get(id)) {
+      if (previous.has(nodeId)) continue;
+      previous.set(nodeId, { from: id, memberId });
+      queue.push(nodeId);
+    }
+  }
+  return null;
+}
+
+const failure = (code, message) => ({ ok: false, code, message });
+const finitePoint = (point) => Number.isFinite(point?.x) && Number.isFinite(point?.y);
+const positive = (value) => Number.isFinite(value) && value > 0;
+const nonNegative = (value) => Number.isFinite(value) && value >= 0;
+
+function validSettings(settings) {
+  return positive(settings.gridSize) && nonNegative(settings.snapDistance) &&
+    positive(settings.maxTrussLength) && positive(settings.maxRoadLength) &&
+    nonNegative(settings.maxRoadSlope) && Number.isFinite(settings.groundY);
+}
+
+const invalidSettings = () => failure("invalid_settings", "격자, 스냅 거리 및 부재 제한 설정을 확인해 주세요.");
+
+function closestNode(design, point, radius) {
+  let closest;
+  let best = radius;
+  for (const node of design.nodes) {
+    const distance = memberLength(node, point);
+    if (distance <= best && (!closest || distance < best)) {
+      closest = node;
+      best = distance;
+    }
+  }
+  return closest;
+}
+
+export function snapDesignPoint(design, point, options = {}) {
+  const { gridSize, snapDistance } = { ...DEFAULT_EDIT_SETTINGS, ...options };
+  return closestNode(design, point, snapDistance) ?? {
+    x: Math.round(point.x / gridSize) * gridSize,
+    y: Math.round(point.y / gridSize) * gridSize,
+  };
+}
+
+function nodeAt(design, point, allocateId) {
+  const existing = closestNode(design, point, GEOMETRY_EPSILON);
+  if (existing) return existing;
+  const node = { id: allocateId(), x: point.x, y: point.y, fixed: false };
+  design.nodes.push(node);
+  return node;
+}
+
+function pruneNodes(design) {
+  const used = new Set(design.members.flatMap(({ startNodeId, endNodeId }) => [startNodeId, endNodeId]));
+  for (const { topNodeId } of design.piers ?? []) used.add(topNodeId);
+  design.nodes = design.nodes.filter((node) =>
+    node.fixed || used.has(node.id) || Object.values(nodeRestraints(node)).some(Boolean));
+}
+
+function validateMember(a, b, type, length, settings) {
+  if (memberLength(a, b) <= GEOMETRY_EPSILON) return failure("zero_length", "길이가 0인 부재는 만들 수 없어요.");
+  const maxLength = type === MEMBER_TYPES.ROAD ? settings.maxRoadLength : settings.maxTrussLength;
+  if (length > maxLength + GEOMETRY_EPSILON) return failure("length_limit", "부재가 허용 길이를 넘었어요.");
+  if (type === MEMBER_TYPES.ROAD) {
+    const run = Math.abs(b.x - a.x);
+    if (run <= GEOMETRY_EPSILON || Math.abs(b.y - a.y) > run * settings.maxRoadSlope + GEOMETRY_EPSILON) {
+      return failure("road_slope", "도로가 허용 경사를 넘었어요.");
+    }
+  }
+  return null;
+}
+
+// Normalize a draft only. Crossings use geometric coordinates, independent of pointer snapping.
+function connectIntersections(design, allocateNodeId) {
+  const nodes = new Map(design.nodes.map((node) => [node.id, node]));
+  const segments = design.members.map((member) => ({
+    member,
+    a: nodes.get(member.startNodeId),
+    b: nodes.get(member.endNodeId),
+  }));
+  for (let i = 0; i < segments.length; i += 1) {
+    const { a, b } = segments[i];
+    for (let j = i + 1; j < segments.length; j += 1) {
+      const other = segments[j];
+      const { overlap, point } = segmentIntersection(a, b, other.a, other.b);
+      if (overlap) return failure("overlap", "이미 부재가 있는 구간과 겹쳐요.");
+      if (point) nodeAt(design, point, allocateNodeId);
+    }
+  }
+  const allocateMemberId = memberIds(design.members);
+  design.members = segments.flatMap(({ member, a, b }) => {
+    const cuts = design.nodes
+      .map((node) => ({ node, position: interiorPosition(a, b, node) }))
+      .filter(({ position }) => position !== null)
+      .sort((left, right) => left.position - right.position);
+    if (!cuts.length) return [member];
+    const chain = [a, ...cuts.map(({ node }) => node), b];
+    return chain.slice(1).map((end, index) => ({
+      ...member,
+      id: index === 0 ? member.id : allocateMemberId(),
+      startNodeId: chain[index].id,
+      endNodeId: end.id,
+      sourceMemberId: member.sourceMemberId ?? member.id,
+      unsupportedLength: member.unsupportedLength ?? memberLength(a, b),
+    }));
+  });
+  return { ok: true, design };
+}
+
+export function addDesignMember(design, start, end, options = {}) {
+  const settings = { ...DEFAULT_EDIT_SETTINGS, ...options };
+  if (!validSettings(settings)) return invalidSettings();
+  const type = options.type ?? MEMBER_TYPES.TRUSS;
+  if (!Object.values(MEMBER_TYPES).includes(type) || !finitePoint(start) || !finitePoint(end)) {
+    return failure("invalid_member", "부재 종류와 끝점을 확인해 주세요.");
+  }
+  const a = snapDesignPoint(design, start, settings);
+  const b = snapDesignPoint(design, end, settings);
+  const length = memberLength(a, b);
+  const error = validateMember(a, b, type, length, settings);
+  if (error) return error;
+
+  const draft = structuredClone(design);
+  const allocateNodeId = idGenerator("N", draft.nodes.map(({ id }) => id));
+  const id = memberIds(draft.members)();
+  draft.members.push({
+    id, type,
+    startNodeId: nodeAt(draft, a, allocateNodeId).id,
+    endNodeId: nodeAt(draft, b, allocateNodeId).id,
+    sourceMemberId: id,
+    unsupportedLength: length,
+  });
+  return connectIntersections(draft, allocateNodeId);
+}
+
+function pierGeometry(top, groundY) {
+  return { ground: { x: top.x, y: groundY }, height: groundY - top.y };
+}
+
+export function addPier(design, point, options = {}) {
+  const settings = { ...DEFAULT_EDIT_SETTINGS, ...options };
+  if (!validSettings(settings)) return invalidSettings();
+  if (!finitePoint(point)) return failure("invalid_pier", "교각 위치를 확인해 주세요.");
+  const top = snapDesignPoint(design, point, settings);
+  const geometry = pierGeometry(top, settings.groundY);
+  if (!(geometry.height > GEOMETRY_EPSILON) || !Number.isFinite(geometry.height)) {
+    return failure("pier_height", "교각 상단은 지면보다 높아야 해요.");
+  }
+  const draft = structuredClone(design);
+  const allocateNodeId = idGenerator("N", draft.nodes.map(({ id }) => id));
+  const node = nodeAt(draft, top, allocateNodeId);
+  if (node.fixed || Object.values(nodeRestraints(node)).some(Boolean) ||
+      draft.piers?.some(({ topNodeId }) => topNodeId === node.id)) {
+    return failure("support_exists", "이미 지지점이 있는 위치예요.");
+  }
+  node.restraints = { ...pierRestraints };
+  draft.piers ??= [];
+  draft.piers.push({ id: nextId(draft.piers, "P"), topNodeId: node.id, ...geometry });
+  return connectIntersections(draft, allocateNodeId);
+}
+
+export function movePier(design, pierId, point, options = {}) {
+  const draft = structuredClone(design);
+  const pier = draft.piers?.find(({ id }) => id === pierId);
+  if (!pier || !finitePoint(point)) return failure("invalid_pier", "이동할 교각과 위치를 확인해 주세요.");
+  const settings = { ...DEFAULT_EDIT_SETTINGS, groundY: pier.ground.y, ...options };
+  if (!validSettings(settings)) return invalidSettings();
+  const node = draft.nodes.find(({ id }) => id === pier.topNodeId);
+  const otherNodes = { nodes: draft.nodes.filter(({ id }) => id !== node.id) };
+  const top = snapDesignPoint(draft, point, settings);
+  if (closestNode(otherNodes, top, GEOMETRY_EPSILON)) return failure("node_collision", "기존 절점과 겹치는 위치예요.");
+  const geometry = pierGeometry(top, settings.groundY);
+  if (!(geometry.height > GEOMETRY_EPSILON) || !Number.isFinite(geometry.height)) {
+    return failure("pier_height", "교각 상단은 지면보다 높아야 해요.");
+  }
+  Object.assign(node, { x: top.x, y: top.y });
+  Object.assign(pier, geometry);
+
+  const nodes = new Map(draft.nodes.map((item) => [item.id, item]));
+  const sourceLengths = new Map();
+  const changedSources = new Set();
+  for (const member of draft.members) {
+    const source = member.sourceMemberId ?? member.id;
+    const a = nodes.get(member.startNodeId);
+    const b = nodes.get(member.endNodeId);
+    sourceLengths.set(source, (sourceLengths.get(source) ?? 0) + memberLength(a, b));
+    if (a === node || b === node) changedSources.add(source);
+  }
+  for (const member of draft.members) {
+    const source = member.sourceMemberId ?? member.id;
+    if (!changedSources.has(source)) continue;
+    const length = sourceLengths.get(source);
+    const error = validateMember(nodes.get(member.startNodeId), nodes.get(member.endNodeId), memberType(member), length, settings);
+    if (error) return error;
+    member.sourceMemberId = source;
+    member.unsupportedLength = Math.max(member.unsupportedLength ?? 0, length);
+  }
+  return connectIntersections(draft, idGenerator("N", nodes.keys()));
+}
+
+export function removePier(design, pierId) {
+  const draft = structuredClone(design);
+  const pier = draft.piers?.find(({ id }) => id === pierId);
+  if (!pier) return failure("invalid_pier", "삭제할 교각을 찾을 수 없어요.");
+  draft.piers = draft.piers.filter(({ id }) => id !== pierId);
+  delete draft.nodes.find(({ id }) => id === pier.topNodeId).restraints;
+  pruneNodes(draft);
+  return { ok: true, design: draft };
+}
+
+// Store only successful edits. A new edit after undo replaces the redo branch.
+export function createEditHistory(initialDesign) {
+  const past = [];
+  const future = [];
+  let current = structuredClone(initialDesign);
+  return {
+    get design() { return structuredClone(current); },
+    get canUndo() { return past.length > 0; },
+    get canRedo() { return future.length > 0; },
+    apply(edit) {
+      const result = edit(structuredClone(current));
+      if (result.ok) {
+        past.push(current);
+        current = structuredClone(result.design);
+        future.length = 0;
+      }
+      return result;
+    },
+    undo() {
+      if (past.length) {
+        future.push(current);
+        current = past.pop();
+      }
+      return this.design;
+    },
+    redo() {
+      if (future.length) {
+        past.push(current);
+        current = future.pop();
+      }
+      return this.design;
+    },
+  };
 }

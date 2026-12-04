@@ -1,4 +1,4 @@
-import { GRID_SIZE, connectedNodeIds, isBridgeConnected } from "./bridge-model.js";
+import { GRID_SIZE, connectedNodeIds, isBridgeConnected, memberType, MEMBER_TYPES, nodeRestraints } from "./bridge-model.js";
 
 export const MATERIAL = Object.freeze({
   elasticModulus: 200e9,
@@ -68,6 +68,9 @@ export function analyzeTruss(design, { loadN, loadNodeId, gridSize = GRID_SIZE, 
     return a && b ? sum + Math.hypot(b.x - a.x, b.y - a.y) / gridSize : sum;
   }, 0);
   const fail = (status, code, reason) => ({ ...result, analysisStatus: status, failureReasons: [reason], failureDetails: [{ code }] });
+  if (design.piers?.length || design.members.some((member) => memberType(member) !== MEMBER_TYPES.TRUSS)) {
+    return fail("invalid", "unsupported_model", "현재 실험에서는 일반 트러스 부재만 해석할 수 있어요.");
+  }
   if (!byId.N1 || !byId.N2) return fail("invalid", "support_missing", "시작 또는 도착 지지점이 없습니다.");
   if (!isBridgeConnected(design)) return fail("invalid", "disconnected", "오른쪽 도착 지지점까지 부재를 연결해 주세요.");
   if (connectedNodeIds(design).size !== design.nodes.length) return fail("invalid", "disconnected_structure", "시작 지지점과 연결되지 않은 독립 구조가 있습니다.");
@@ -113,7 +116,12 @@ export function analyzeTruss(design, { loadN, loadNodeId, gridSize = GRID_SIZE, 
 
   const loads = Array(dofCount).fill(0);
   loads[nodeIndex.get(loadNodeId) * 2 + 1] = loadN;
-  const constrained = new Set([nodeIndex.get("N1") * 2, nodeIndex.get("N1") * 2 + 1, nodeIndex.get("N2") * 2 + 1]);
+  const constrained = new Set();
+  design.nodes.forEach((node, index) => {
+    const { x, y } = nodeRestraints(node);
+    if (x) constrained.add(index * 2);
+    if (y) constrained.add(index * 2 + 1);
+  });
   const free = Array.from({ length: dofCount }, (_, index) => index).filter((index) => !constrained.has(index));
   let freeDisplacements;
   try {
@@ -142,8 +150,9 @@ export function analyzeTruss(design, { loadN, loadNodeId, gridSize = GRID_SIZE, 
     const type = Math.abs(force) < 1e-6 ? "zero" : force > 0 ? "tension" : "compression";
     const tensileCapacity = material.allowableTensileStress * material.area;
     const compressiveYieldCapacity = material.allowableCompressiveStress * material.area;
+    const unsupportedLength = (data.member.unsupportedLength ?? data.length * gridSize) / gridSize;
     const bucklingCapacity = Math.PI ** 2 * material.elasticModulus * material.momentOfInertia
-      / (material.effectiveLengthFactor * data.length) ** 2 / material.bucklingSafetyFactor;
+      / (material.effectiveLengthFactor * unsupportedLength) ** 2 / material.bucklingSafetyFactor;
     const capacity = type === "compression" ? Math.min(compressiveYieldCapacity, bucklingCapacity) : tensileCapacity;
     const utilization = Math.abs(force) / capacity;
     const limitType = type === "compression" && bucklingCapacity < compressiveYieldCapacity ? "buckling" : "strength";
@@ -159,10 +168,13 @@ export function analyzeTruss(design, { loadN, loadNodeId, gridSize = GRID_SIZE, 
   }
 
   const reactionsVector = stiffness.map((row, index) => row.reduce((sum, value, column) => sum + value * displacements[column], 0) - loads[index]);
-  const reactions = {
-    N1: { x: reactionsVector[nodeIndex.get("N1") * 2], y: reactionsVector[nodeIndex.get("N1") * 2 + 1] },
-    N2: { x: 0, y: reactionsVector[nodeIndex.get("N2") * 2 + 1] },
-  };
+  const reactions = Object.fromEntries(design.nodes.flatMap(({ id }, index) => {
+    const xDof = index * 2;
+    const yDof = xDof + 1;
+    const x = constrained.has(xDof);
+    const y = constrained.has(yDof);
+    return x || y ? [[id, { x: x ? reactionsVector[xDof] : 0, y: y ? reactionsVector[yDof] : 0 }]] : [];
+  }));
   const maxUtilization = Math.max(0, ...memberUtilizations.map(({ utilization }) => utilization));
   return {
     analysisStatus: "completed",
