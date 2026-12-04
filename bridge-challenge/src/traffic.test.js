@@ -1,0 +1,200 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { addDesignMember, addPier, movePier, createDesign, createEditHistory, GRID_SIZE } from "./bridge-model.js";
+import { BUILD_VIEW, editorSnap, FIT_VIEW, nodeMagnetRadius, pointerRadius } from "./editor-geometry.js";
+import { analyzeBridge, ROAD_MATERIAL } from "./truss-analysis.js";
+import { createExperiment, EXPERIMENT, TRAFFIC, trafficAt, trafficRoute, trafficSchedule } from "./traffic.js";
+import { playTraffic } from "./traffic-controls.js";
+
+const point = (x, y = 360) => ({ x, y });
+const near = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), `${a} ≠ ${b}`);
+const car = TRAFFIC.find(t => t.id === "car");
+function beam({ inclined = false, piers = false } = {}) {
+  let design = createDesign();
+  const nodes = [point(120), point(360, inclined ? 280 : 360), point(600), point(840)];
+  for (let i = 1; i < nodes.length; i++) {
+    // Deliberately store members against the direction of travel.
+    design = addDesignMember(design, nodes[i], nodes[i - 1], { type: "road", snap: false }).design;
+  }
+  if (piers) for (const n of nodes.slice(1, -1)) design = addPier(design, n, { snap: false }).design;
+  return design;
+}
+const loadsOf = active => active.map(({ memberId, position, fy }) => ({ memberId, position, fy }));
+function sample(design, distance) {
+  const route = trafficRoute(design);
+  const active = trafficAt(route, trafficSchedule(route, { car: 1 }), distance / car.speed);
+  return { active, result: analyzeBridge(design, { loads: loadsOf(active), profile: true }) };
+}
+
+test("moving point load matches simple beam support reactions, bending and midspan deflection", () => {
+  const design = beam(), L = 18, P = car.forceN;
+  for (const x of [0, 1.23, 6, 9, 12, 14.8, L]) {
+    const { active, result } = sample(design, x);
+    assert.equal(active.length, 1);
+    near(active[0].x, 120 + x * GRID_SIZE);
+    near(result.reactions.N1.y, -P * (L - x) / L);
+    near(result.reactions.N2.y, -P * x / L);
+    near(Math.max(...result.memberForces.map(f => Math.abs(f.moment))), P * x * (L - x) / L);
+    if (x === 9) {
+      const y = Math.max(...result.memberForces.flatMap(f => f.profile.map(p => p.y)));
+      near(y, P * L ** 3 / (48 * ROAD_MATERIAL.elasticModulus * ROAD_MATERIAL.momentOfInertia));
+    }
+  }
+  const joint = sample(design, 6).active;
+  assert.deepEqual(loadsOf(joint), [{ memberId: design.members[0].id, position: 0, fy: P }]);
+});
+
+test("entry, exit and spacing remain consistent for every type, including coincident traffic", () => {
+  const route = trafficRoute(beam());
+  const trips = trafficSchedule(route, Object.fromEntries(TRAFFIC.map(t => [t.id, 10])));
+  assert.equal(trips.length, 60);
+  assert.equal(trafficAt(route, trips, -1).length, 0);
+  assert.equal(trafficAt(route, trips, trips.at(-1).exit + 1).length, 0);
+  for (const trip of trips) {
+    near(trafficAt(route, trips, trip.enter).find(v => v.id === trip.id).distance, 0);
+    near(trafficAt(route, trips, trip.exit).find(v => v.id === trip.id).distance, route.length);
+  }
+  assert.throws(() => trafficSchedule(route, { walker: 11 }), RangeError);
+  let simultaneous = false;
+  for (let t = 0; t < trips.at(-1).exit; t += 0.08) {
+    const vehicles = trafficAt(route, trips, t);
+    for (let i = 1; i < vehicles.length; i++) {
+      simultaneous = true;
+      const pair = vehicles.slice(i - 1, i + 1).map(v => TRAFFIC.find(item => item.id === v.type));
+      assert.ok(vehicles[i - 1].distance - vehicles[i].distance + 1e-8 >=
+        (pair[0].width + pair[1].width) / 2 + Math.max(pair[0].gap, pair[1].gap));
+    }
+  }
+  assert.ok(simultaneous);
+});
+
+test("inclined route uses global gravity and simultaneous responses superpose", () => {
+  const design = beam({ inclined: true }), route = trafficRoute(design);
+  const active = trafficAt(route, trafficSchedule(route, { car: 2 }), 1.25);
+  assert.equal(active.length, 2);
+  assert.ok(active.every(v => v.angle < 0 && v.y < 360));
+  const loads = loadsOf(active);
+  const both = analyzeBridge(design, { loads });
+  const [a, b] = loads.map(load => analyzeBridge(design, { loads: [load] }));
+  near(both.reactions.N1.x, 0);
+  near(both.reactions.N1.y + both.reactions.N2.y, -2 * car.forceN);
+  for (const id of Object.keys(both.displacements)) for (const axis of ["x", "y", "rotation"]) {
+    near(both.displacements[id][axis], a.displacements[id][axis] + b.displacements[id][axis]);
+  }
+  for (const [i, f] of both.memberForces.entries()) f.localEndForces.forEach((v, j) =>
+    near(v, a.memberForces[i].localEndForces[j] + b.memberForces[i].localEndForces[j]));
+});
+
+test("preflight rejects empty traffic, missing roads, disconnected pieces and a mechanism", () => {
+  assert.equal(createExperiment(createDesign()).error.failureDetails[0].code, "road_disconnected");
+  assert.equal(createExperiment(beam(), {}).error.failureDetails[0].code, "empty_traffic");
+  const separate = addDesignMember(beam(), point(200, 200), point(280, 200), { type: "truss" }).design;
+  assert.equal(createExperiment(separate).error.failureDetails[0].code, "disconnected_structure");
+  const unstable = addDesignMember(beam(), point(360), point(360, 200), { type: "truss" }).design;
+  assert.equal(createExperiment(unstable).error.analysisStatus, "unstable");
+});
+
+test("failure freezes the first overloaded road, actual vehicle position and running extrema", () => {
+  const design = beam();
+  const run = createExperiment(design, { heavyTruck: 1 });
+  const partial = run.advance(0);
+  assert.ok(partial.frame.result.passed);
+  const failed = run.advance(Infinity);
+  assert.equal(failed.frame.result.passed, false);
+  const [v] = failed.frame.active;
+  assert.ok(v.position > 0 && v.position < 1);
+  const result = failed.frame.result;
+  assert.ok(result.riskMemberIds.length && result.failureDetails.some(f => f.code === "deflection"));
+  assert.equal(failed.frame, failed.worst);
+  assert.ok(failed.maxDeflection > EXPERIMENT.verticalLimitM);
+  assert.deepEqual(run.advance(Infinity), failed);
+});
+
+test("position refinement converges for two cars and records worst transient before the unloaded finish", () => {
+  const design = beam(), counts = { car: 2 };
+  const runs = [0.2, 0.1, 0.05, 0.025].map(stepM =>
+    createExperiment(design, counts, { stepM, verticalLimitM: 1 }).advance(Infinity));
+  const reference = runs.at(-1);
+  for (const r of runs) {
+    assert.ok(r.frame.result.passed && r.done && r.frame.arrived === 2);
+    assert.ok(r.maxRisk > r.frame.result.maxUtilization);
+    assert.equal(r.worst.active.length, 2);
+    assert.ok(Math.abs(r.maxRisk / reference.maxRisk - 1) < 0.001);
+    assert.ok(Math.abs(r.maxDeflection / reference.maxDeflection - 1) < 0.001);
+  }
+});
+
+test("1x, 2x and instant consume identical load cases and preserve the editor undo history", () => {
+  for (const counts of [{ car: 2 }, { heavyTruck: 1 }]) {
+    const history = createEditHistory(beam());
+    const original = history.design;
+    const runs = [1, 2, Infinity].map(rate => {
+      const run = createExperiment(history.design, counts);
+      let state, t = 0;
+      do { t += rate / 30; state = run.advance(t); } while (!state.done);
+      return state;
+    });
+    assert.deepEqual(runs[0], runs[1]);
+    assert.deepEqual(runs[1], runs[2]);
+    assert.deepEqual(history.design, original);
+    assert.equal(history.canUndo, false);
+  }
+});
+
+test("cancelling playback terminates pending worker and rejects an in-flight frame", () => {
+  const design = beam(), original = structuredClone(design);
+  let worker, terminated = false, delivered = 0;
+  class FakeWorker {
+    constructor() { worker = this; }
+    postMessage(data) { assert.deepEqual(data.design, original); }
+    terminate() { terminated = true; }
+  }
+  const previous = [globalThis.Worker, globalThis.cancelAnimationFrame];
+  globalThis.Worker = FakeWorker;
+  globalThis.cancelAnimationFrame = () => {};
+  try {
+    const increment = () => delivered++;
+    const cancel = playTraffic(design, { car: 1 }, () => "instant", increment, increment, increment);
+    cancel();
+    worker.onmessage({ data: { done: true } });
+    assert.equal(delivered, 0);
+    assert.ok(terminated);
+    assert.deepEqual(design, original);
+  } finally {
+    [globalThis.Worker, globalThis.cancelAnimationFrame] = previous;
+  }
+});
+
+test("mobile magnets use screen pixels, prefer joint IDs, and resist jitter without changing physics", () => {
+  const design = beam(), target = design.nodes.find(n => n.x === 360);
+  const results = [];
+  for (const view of [FIT_VIEW, BUILD_VIEW]) {
+    const scale = 360 / view.width, matrix = { a: scale, b: 0 };
+    const magnet = nodeMagnetRadius(matrix, "touch"), segment = pointerRadius(matrix, "touch");
+    near(magnet * scale, 16);
+    const snap = editorSnap(design, point(target.x + 12 / scale, target.y + 3), segment, undefined, magnet);
+    assert.equal(snap.point.id, target.id);
+    const joined = addDesignMember(design, snap.point, point(360, 240), { type: "truss", snap: false }).design;
+    assert.equal(joined.members.at(-1).startNodeId, target.id);
+    results.push(createExperiment(design, { walker: 1 }).advance(Infinity).maxRisk);
+  }
+  assert.equal(results[0], results[1]);
+  const nearby = { nodes: [point(10), point(20)].map((n,i) => ({ ...n, id: String(i) })), members: [] };
+  assert.equal(editorSnap(nearby, point(15.5), 2, undefined, 10, "0").point.id, "0");
+  assert.equal(editorSnap(nearby, point(19), 2, undefined, 10, "0").point.id, "1");
+});
+
+
+test("moving a pier to an ordinary road joint reuses its ID and moves its attached brace", () => {
+  const road = beam();
+  const target = road.nodes.find(n => n.x === 360);
+  const standalone = addPier(road, point(320, 200)).design;
+  const withBrace = addDesignMember(standalone, point(320, 200), point(280, 240), { type: "truss" }).design;
+  const oldId = withBrace.piers[0].topNodeId;
+  const moved = movePier(withBrace, withBrace.piers[0].id, target, { snap: false });
+  assert.ok(moved.ok, moved.message);
+  assert.equal(moved.design.piers[0].topNodeId, target.id);
+  assert.equal(moved.design.members.at(-1).startNodeId, target.id);
+  assert.ok(!moved.design.nodes.some(n => n.id === oldId));
+  assert.equal(withBrace.piers[0].topNodeId, oldId);
+});

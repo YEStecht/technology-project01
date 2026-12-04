@@ -39,6 +39,10 @@ const HINTS = {
     cause: "긴 압축 부재가 옆으로 휘는 좌굴 기준을 넘었어요.",
     hint: "길고 가는 부재는 압축에 약해요. 압축 부재의 길이를 줄일 방법이 있을까요?",
   },
+  deflection: {
+    cause: "도로의 수직 변형이 실험 기준을 넘었어요.",
+    hint: "도로가 크게 움직인 구간의 지지점 간격과 보강 부재를 살펴보세요.",
+  },
   load_point: {
     cause: "하중을 적용할 중앙 절점을 찾지 못했어요.",
     hint: "하중은 절점에 작용해야 해요. 교량 중앙 부근에 적절한 절점이 있는지 확인해 보세요.",
@@ -49,7 +53,7 @@ const HINTS = {
   },
 };
 
-const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "deflection", "tension_strength", "compression_strength", "load_point", "numeric_error"];
 const NEUTRAL = {
   cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
   hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",

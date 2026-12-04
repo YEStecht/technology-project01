@@ -39,7 +39,7 @@ export function addRoadLoad(e, t, fx, fy) {
   e.points.push({ t, p, q });
 }
 
-export function recoverElement(e, displacement) {
+export function recoverElement(e, displacement, profile = false) {
   const u = product(e.T, e.dofs.map(i => displacement[i]));
   const ends = product(e.localK, u).map((v, i) => v - e.equivalent[i]);
   // Integrate N/EA and curvature piecewise. Including the load-induced
@@ -77,12 +77,33 @@ export function recoverElement(e, displacement) {
   const type = Math.abs(force) < 1e-6 ? "zero" : force > 0 ? "tension" : "compression";
   const forces = { memberId: e.member.id, force, type, length: e.L, shear: max("shear"),
     moment: max("moment"), sections, localEndForces: ends };
+  if (profile && e.road) {
+    // Include every load cut and vertical-deflection extremum. Between cuts
+    // the slope dy/dx is quadratic and the axial strain is constant.
+    const cuts = [...new Set(sections.map(s => s.position))];
+    const stations = new Set([...cuts, ...Array.from({ length: 9 }, (_, i) => i / 8)]);
+    for (let i = 1; i < cuts.length; i++) {
+      const left = cuts[i - 1], right = cuts[i], mid = (left + right) / 2;
+      const strain = section(mid, true).axial / e.ea;
+      const slope = t => e.s * strain + e.c * section(t, true).rotation;
+      const c = slope(left), end = slope(right), middle = slope(mid);
+      const a = 2 * (end + c - 2 * middle), b = end - c - a;
+      const disc = b * b - 4 * a * c;
+      const roots = Math.abs(a) < 1e-14 ? [-c / b] :
+        disc >= 0 ? [(-b + Math.sqrt(disc)) / (2 * a), (-b - Math.sqrt(disc)) / (2 * a)] : [];
+      for (const root of roots) if (root > 0 && root < 1) stations.add(left + root * (right - left));
+    }
+    forces.profile = [...stations].sort((a, b) => a - b).map(t => {
+      const { position, x, y } = section(t, true);
+      return { position, x, y };
+    });
+  }
   const m = e.material;
   const tensile = m.allowableTensileStress * m.area, compressive = m.allowableCompressiveStress * m.area;
   const buckling = Math.PI ** 2 * e.ei / (m.effectiveLengthFactor * e.unsupported) ** 2 / m.bucklingSafetyFactor;
   const utilization = { memberId: e.member.id, utilization: -1, limitType: "strength",
     capacity: force < 0 ? Math.min(compressive, buckling) : tensile };
-  for (const { axial, moment } of sections) {
+  for (const { axial, moment, position } of sections) {
     const bending = e.road ? Math.abs(moment) / m.sectionModulus : 0;
     const stress = axial / m.area;
     const checks = [
@@ -91,7 +112,7 @@ export function recoverElement(e, displacement) {
       [-axial / buckling, "buckling"],
     ];
     for (const [ratio, code] of checks) if (ratio > utilization.utilization) {
-      Object.assign(utilization, { utilization: ratio, code, limitType: code === "buckling" ? "buckling" : "strength" });
+      Object.assign(utilization, { utilization: ratio, code, position, limitType: code === "buckling" ? "buckling" : "strength" });
     }
   }
   return { forces, utilization };

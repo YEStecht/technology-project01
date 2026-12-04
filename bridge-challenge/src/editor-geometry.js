@@ -33,9 +33,19 @@ export function memberSegments(design) {
   return design.members.map((member) => ({ member, a: nodes.get(member.startNodeId), b: nodes.get(member.endNodeId) }));
 }
 
-export function editorSnap(design, raw, radius, excludeNodeId) {
+export const nodeMagnetRadius = (matrix, type) =>
+  (type === "touch" ? 16 : 10) / Math.hypot(matrix.a, matrix.b);
+
+export function editorSnap(design, raw, radius, excludeNodeId, magnet = radius, previousId) {
   const eligible = excludeNodeId ? { nodes: design.nodes.filter(({ id }) => id !== excludeNodeId) } : design;
-  const snapped = snapDesignPoint(eligible, raw, { snapDistance: radius });
+  const snapped = snapDesignPoint(eligible, raw, { snapDistance: magnet });
+  const previous = previousId && eligible.nodes.find(node => node.id === previousId);
+  if (previous) {
+    const gap = memberLength(previous, raw);
+    if (gap <= magnet * 1.15 && (!snapped.id || gap < memberLength(snapped, raw) + magnet * 0.22)) {
+      return { point: previous, target: "node" };
+    }
+  }
   if (snapped.id) return { point: snapped, target: "node" };
 
   let nearest = null;

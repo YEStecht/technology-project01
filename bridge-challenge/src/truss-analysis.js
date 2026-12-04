@@ -40,34 +40,40 @@ export function findLoadNode(design) {
   return candidates[0] && Math.abs(candidates[0].x - middleX) <= GRID_SIZE * 2 ? candidates[0] : null;
 }
 
-function solve(matrix, vector) {
-  const n = vector.length;
+// Scale and factor once per immutable experiment geometry. Each load case
+// gets fresh right-hand-side and element load storage.
+function factor(matrix) {
+  const n = matrix.length;
   const scales = matrix.map((row, i) => Math.sqrt(row[i]));
   if (scales.some(s => !Number.isFinite(s))) throw new Error("numeric");
   if (scales.includes(0)) throw new Error("singular");
-  const augmented = matrix.map((row, i) => [
-    ...row.map((v, j) => v / scales[i] / scales[j]), vector[i] / scales[i],
-  ]);
-  for (let column = 0; column < n; column += 1) {
-    let pivot = column;
-    for (let row = column + 1; row < n; row += 1) {
-      if (Math.abs(augmented[row][column]) > Math.abs(augmented[pivot][column])) pivot = row;
+  const lu = matrix.map((row, i) => row.map((v, j) => v / scales[i] / scales[j]));
+  const order = Array.from({ length: n }, (_, i) => i);
+  for (let col = 0; col < n; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < n; row++) {
+      if (Math.abs(lu[row][col]) > Math.abs(lu[pivot][col])) pivot = row;
     }
-    if (augmented[pivot][column] === 0) throw new Error("singular");
-    if (Math.abs(augmented[pivot][column]) <= Number.EPSILON * n * 8) throw new Error("rank");
-    [augmented[column], augmented[pivot]] = [augmented[pivot], augmented[column]];
-    for (let row = column + 1; row < n; row += 1) {
-      const ratio = augmented[row][column] / augmented[column][column];
-      for (let item = column; item <= n; item += 1) augmented[row][item] -= ratio * augmented[column][item];
+    if (!lu[pivot][col]) throw new Error("singular");
+    if (Math.abs(lu[pivot][col]) <= Number.EPSILON * n * 8) throw new Error("rank");
+    [lu[col], lu[pivot]] = [lu[pivot], lu[col]];
+    [order[col], order[pivot]] = [order[pivot], order[col]];
+    for (let row = col + 1; row < n; row++) {
+      lu[row][col] /= lu[col][col];
+      for (let j = col + 1; j < n; j++) lu[row][j] -= lu[row][col] * lu[col][j];
     }
   }
-  const answer = Array(n).fill(0);
-  for (let row = n - 1; row >= 0; row -= 1) {
-    const known = augmented[row].slice(row + 1, n).reduce((sum, value, index) => sum + value * answer[row + 1 + index], 0);
-    answer[row] = (augmented[row][n] - known) / augmented[row][row];
-    if (!Number.isFinite(answer[row])) throw new Error("numeric");
-  }
-  return answer.map((v, i) => v / scales[i]);
+  return vector => {
+    const x = order.map(i => vector[i] / scales[i]);
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < i; j++) x[i] -= lu[i][j] * x[j];
+    }
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = i + 1; j < n; j++) x[i] -= lu[i][j] * x[j];
+      x[i] /= lu[i][i];
+    }
+    return x.map((v, i) => v / scales[i]);
+  };
 }
 
 // A zero-energy motion has zero axial extension. A frame must also rotate
@@ -170,7 +176,7 @@ function recoverNodalResults(nodes, gridSize, K, rhs, displacement) {
   return { reactions: Object.fromEntries(reactions), displacements: Object.fromEntries(displacements), balance, residuals };
 }
 
-export function analyzeBridge(design, { loads, loadN, loadNodeId, gridSize = GRID_SIZE,
+function prepare(design, { loadN, gridSize = GRID_SIZE,
   material = MATERIAL, roadMaterial = ROAD_MATERIAL } = {}) {
   const result = emptyResult(design, loadN);
   const fail = (code, reason, status = "invalid", memberId) => ({ ...result, analysisStatus: status,
@@ -228,49 +234,67 @@ export function analyzeBridge(design, { loads, loadN, loadNodeId, gridSize = GRI
   const total = elements.reduce((sum, e) => sum + e.L, 0);
   if (!Number.isFinite(total) || elements.some(e => ![e.L, e.ea, e.ei, e.unsupported].every(positive))) return numeric();
   result.totalMemberLength = total;
-  if (loads === undefined) {
-    if (!positive(loadN)) return fail("load_invalid", "0보다 큰 하중을 설정해 주세요.");
-    if (!nodes.has(loadNodeId) || loadNodeId === "N1" || loadNodeId === "N2") return fail("load_point", "교량 중앙 부근에 하중을 받을 절점을 만들어 주세요.");
-    loads = [{ nodeId: loadNodeId, fy: loadN }];
-  } else if (loadN !== undefined || loadNodeId !== undefined) return fail("load_invalid", "하중 입력 형식을 확인해 주세요.");
-  const rhs = Array.isArray(loads) && assembleLoads(loads, nodes, elements, size);
-  if (!rhs) return fail("load_invalid", "하중 위치와 크기를 확인해 주세요.");
   const K = Array.from({ length: size }, () => Array(size).fill(0));
   for (const e of elements) {
     for (const [i, row] of e.dofs.entries()) {
       for (const [j, col] of e.dofs.entries()) K[row][col] += e.stiffness[i][j];
     }
   }
-  if (!finiteResult(K) || !finiteResult(rhs)) return numeric();
-  const displacement = Array(size).fill(0);
-  try {
-    const solution = solve(free.map(r => free.map(c => K[r][c])), free.map(i => rhs[i]));
-    free.forEach((d, i) => { displacement[d] = solution[i]; });
-  } catch (error) {
-    if (error.message !== "numeric" && hasMechanism(elements, free))
-      return fail("unstable", "구조 불안정: 지지 조건과 부재 연결을 확인해 주세요.", "unstable");
-    return numeric();
-  }
-  const diagnostics = recoverNodalResults(nodes, gridSize, K, rhs, displacement);
-  if (!diagnostics) return numeric();
-
-  const completed = { ...result, loadNodeId, analysisStatus: "completed", passed: true, maxUtilization: 0,
-    ...diagnostics,
-    memberForces: [], memberUtilizations: [], failureDetails: [], failureReasons: [], riskMemberIds: [] };
-  for (const e of elements) {
-    const { forces, utilization } = recoverElement(e, displacement);
-    completed.memberForces.push(forces);
-    completed.memberUtilizations.push(utilization);
-    completed.maxUtilization = Math.max(completed.maxUtilization, utilization.utilization);
-    if (utilization.utilization > 1) {
-      completed.passed = false;
-      completed.failureDetails.push(utilization);
-      completed.riskMemberIds.push(e.member.id);
-      const reason = utilization.code === "buckling" ? "좌굴" : "허용 강도";
-      completed.failureReasons.push(e.member.id + ": " + reason + " 기준을 넘었습니다.");
+  if (!finiteResult(K)) return numeric();
+  let solve;
+  return function analyze({ loads, loadN, loadNodeId, profile = false }) {
+    for (const element of elements) {
+      element.points.length = 0;
+      element.equivalent.fill(0);
     }
-  }
-  return finiteResult(completed) ? completed : numeric();
+    if (loads === undefined) {
+      if (!positive(loadN)) return fail("load_invalid", "0보다 큰 하중을 설정해 주세요.");
+      if (!nodes.has(loadNodeId) || loadNodeId === "N1" || loadNodeId === "N2") return fail("load_point", "교량 중앙 부근에 하중을 받을 절점을 만들어 주세요.");
+      loads = [{ nodeId: loadNodeId, fy: loadN }];
+    } else if (loadN !== undefined || loadNodeId !== undefined) return fail("load_invalid", "하중 입력 형식을 확인해 주세요.");
+    const rhs = Array.isArray(loads) && assembleLoads(loads, nodes, elements, size);
+    if (!rhs) return fail("load_invalid", "하중 위치와 크기를 확인해 주세요.");
+    if (!finiteResult(rhs)) return numeric();
+    try {
+      if (!solve) solve = factor(free.map(r => free.map(c => K[r][c])));
+    } catch (error) {
+      if (error.message !== "numeric" && hasMechanism(elements, free))
+        return fail("unstable", "구조 불안정: 지지 조건과 부재 연결을 확인해 주세요.", "unstable");
+      return numeric();
+    }
+    const solution = solve(free.map(i => rhs[i]));
+    const displacement = Array(size).fill(0);
+    free.forEach((d, i) => { displacement[d] = solution[i]; });
+    const diagnostics = recoverNodalResults(nodes, gridSize, K, rhs, displacement);
+    if (!diagnostics) return numeric();
+
+    const completed = { ...result, loadNodeId, analysisStatus: "completed", passed: true, maxUtilization: 0,
+      ...diagnostics,
+      memberForces: [], memberUtilizations: [], failureDetails: [], failureReasons: [], riskMemberIds: [] };
+    for (const e of elements) {
+      const { forces, utilization } = recoverElement(e, displacement, profile);
+      completed.memberForces.push(forces);
+      completed.memberUtilizations.push(utilization);
+      completed.maxUtilization = Math.max(completed.maxUtilization, utilization.utilization);
+      if (utilization.utilization > 1) {
+        completed.passed = false;
+        completed.failureDetails.push(utilization);
+        completed.riskMemberIds.push(e.member.id);
+        const reason = utilization.code === "buckling" ? "좌굴" : "허용 강도";
+        completed.failureReasons.push(e.member.id + ": " + reason + " 기준을 넘었습니다.");
+      }
+    }
+    return finiteResult(completed) ? completed : numeric();
+  };
+}
+
+export function prepareBridgeAnalysis(design, options = {}) {
+  const analysis = prepare(design, options);
+  return typeof analysis === "function" ? analysis : () => analysis;
+}
+
+export function analyzeBridge(design, options = {}) {
+  return prepareBridgeAnalysis(design, options)(options);
 }
 
 export const analyzeTruss = analyzeBridge;

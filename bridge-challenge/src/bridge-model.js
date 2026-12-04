@@ -325,7 +325,12 @@ export function movePier(design, pierId, point, options = {}) {
   const node = draft.nodes.find(({ id }) => id === pier.topNodeId);
   const otherNodes = { nodes: draft.nodes.filter(({ id }) => id !== node.id) };
   const top = editPoint(draft, point, settings);
-  if (closestNode(otherNodes, top, GEOMETRY_EPSILON)) return failure("node_collision", "기존 절점과 겹치는 위치예요.");
+  const target = closestNode(otherNodes, top, GEOMETRY_EPSILON);
+  if (target && (target.fixed || Object.values(nodeRestraints(target)).some(Boolean) ||
+      draft.members.some(m => [m.startNodeId, m.endNodeId].includes(node.id) &&
+        [m.startNodeId, m.endNodeId].includes(target.id)))) {
+    return failure("node_collision", "지지점이 겹치거나 연결된 부재의 길이가 0이 되는 위치예요.");
+  }
   const geometry = pierGeometry(top, settings.groundY);
   if (!(geometry.height > GEOMETRY_EPSILON) || !Number.isFinite(geometry.height)) {
     return failure("pier_height", "교각 상단은 지면보다 높아야 해요.");
@@ -351,6 +356,15 @@ export function movePier(design, pierId, point, options = {}) {
     if (error) return error;
     member.sourceMemberId = source;
     member.unsupportedLength = Math.max(member.unsupportedLength ?? 0, length);
+  }
+  if (target) {
+    for (const m of draft.members) {
+      if (m.startNodeId === node.id) m.startNodeId = target.id;
+      if (m.endNodeId === node.id) m.endNodeId = target.id;
+    }
+    target.restraints = { ...pierRestraints };
+    pier.topNodeId = target.id;
+    draft.nodes = otherNodes.nodes;
   }
   return connectIntersections(draft, idGenerator("N", nodes.keys()));
 }

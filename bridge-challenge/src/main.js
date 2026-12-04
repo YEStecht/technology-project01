@@ -4,10 +4,12 @@ import {
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
-  BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, samePoint,
+  BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
 } from "./editor-geometry.js";
 import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
-import { prepareStaticTest, runStaticTest } from "./editor-analysis.js";
+import { EXPERIMENT, TRAFFIC } from "./traffic.js";
+import { createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
+import { playTraffic, trafficInventory } from "./traffic-controls.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
 
@@ -31,10 +33,17 @@ let drag = null;
 let view = BUILD_VIEW;
 const startsEmpty = !design.members.length && !design.piers.length;
 let allowFirstRoad = startsEmpty;
-const editorTest = { requireRoad: true };
+const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
+let experiment = null;
+const drawTraffic = createTrafficDisplay(svg, $("#traffic-layer"));
+const inventory = trafficInventory($("#traffic-items"), $("#traffic-count"), () => {
+  invalidateAnalysis();
+  render();
+});
+$("#limit-mm").textContent = EXPERIMENT.verticalLimitM * 1000;
+$("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
 const suggestedRoadStart = () => firstRoadStart(design, allowFirstRoad);
 let analysisResult = null;
-let analysisStale = false;
 let hintFadeTimer;
 
 const hintVisibility = createHintVisibility({
@@ -57,12 +66,12 @@ const hintVisibility = createHintVisibility({
 
 const nodeById = (id) => design.nodes.find((node) => node.id === id);
 const number = (value, digits = 1) => Number(value.toFixed(digits)).toString();
-const loadN = () => Number($("#load-slider").value) * 1000;
 const clientPoint = (event) => ({ x: event.clientX, y: event.clientY });
 const worldPoint = (point) => pointerPoint(svg.getScreenCTM(), point);
 const pickRadius = (pointer) => pointerRadius(svg.getScreenCTM(), pointer.type, true);
 const snapPoint = (pointer, point = worldPoint(pointer), excludeNodeId) =>
-  editorSnap(design, point, pointerRadius(svg.getScreenCTM(), pointer.type), excludeNodeId);
+  editorSnap(design, point, pointerRadius(svg.getScreenCTM(), pointer.type), excludeNodeId,
+    nodeMagnetRadius(svg.getScreenCTM(), pointer.type), drag?.magnetId);
 
 function svgElement(name, attributes, label) {
   const element = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -91,21 +100,6 @@ function pierArt(top, ground, className, id) {
   return group;
 }
 
-function renderLoad(target) {
-  const layer = $("#load-layer");
-  if (!target) {
-    layer.replaceChildren();
-    return;
-  }
-  const { x, y } = target.point;
-  const top = Math.max(8, y - 76);
-  layer.replaceChildren(
-    line({ x, y: top }, { x, y: y - 16 }, "load-arrow"),
-    svgElement("path", { d: `M${x - 10} ${y - 28}L${x} ${y - 12}L${x + 10} ${y - 28}Z`, class: "load-arrow-head" }),
-    svgElement("text", { x: x + 13, y: top + 10, class: "load-label" }, `${loadN() / 1000} kN`),
-  );
-}
-
 function renderHintText() {
   const memberHint = selected?.kind === "member" && selectMemberHint(analysisResult, selected.id);
   const hints = memberHint ? [memberHint] : selectFailureHints(analysisResult);
@@ -115,39 +109,31 @@ function renderHintText() {
   $("#additional-hints").replaceChildren(...hints.slice(1).map(({ cause, hint }) => listItem(`${cause} ${hint}`)));
 }
 
-function renderAnalysis(setup) {
+function renderAnalysis() {
+  const result = analysisResult;
   const panel = $("#analysis-result");
   const quick = $("#quick-result");
-  const result = analysisResult;
-  let state = setup.error ? "idle" : "ready";
-  let summary = "설계와 하중을 설정하고 실험을 실행해 보세요.";
-  let status = "정적 하중 실험을 시작할 수 있어요.";
-  if (setup.error) status = setup.error.failureReasons[0];
-  if (analysisStale) {
-    state = "stale";
-    summary = status = "설계나 하중이 바뀌었어요. 다시 실험해 주세요.";
-  }
-  if (result) {
-    state = result.passed ? "success" : "failure";
-    if (result.analysisStatus === "completed") {
-      status = result.passed
-        ? `${result.load / 1000} kN 하중을 허용 기준 안에서 견뎠어요.`
-        : `${result.load / 1000} kN 하중에서 허용 기준을 넘은 구간이 있어요.`;
-      summary = `${status} 최대 사용률 ${number(result.maxUtilization * 100)}%`;
-    } else {
-      status = selectFailureHints(result)[0]?.cause ?? "현재 설계를 해석할 수 없어요.";
-      summary = "구조해석을 완료할 수 없어요.";
-    }
-  }
-  quick.dataset.state = state;
+  const completed = experiment?.phase === "finished";
+  const failed = completed && !result?.passed;
+  const state = failed ? "failure" : completed ? "success" : "idle";
+  let status = "통행 실험을 마치면 최대 위험도와 변형을 확인할 수 있어요.";
+  if (completed) status = failed
+    ? selectFailureHints(result)[0]?.cause ?? result.failureReasons[0]
+    : "설계 승인 · 모두 안전하게 도착했어요!";
+  else if (experiment) status = experiment.phase === "checking" ? "교량 안정성 확인 중…" : "통행 중";
+  quick.hidden = !experiment;
+  quick.dataset.state = panel.dataset.state = state;
   quick.textContent = status;
-  quick.hidden = !result && !analysisStale && setup.error?.failureDetails[0].code === "road_disconnected";
-  panel.dataset.state = state;
-  $("#result-summary").textContent = summary;
-  const hints = selectFailureHints(result);
-  const reasons = result?.analysisStatus === "completed" ? hints.map(({ cause }) => cause) : result?.failureReasons ?? [];
-  $("#failure-reasons").replaceChildren(...reasons.map(listItem));
-  renderHintText();
+  const record = experiment?.record;
+  $("#result-summary").textContent = completed && record
+    ? `${status} 최대 위험도 ${number(record.maxRisk * 100)}% · 최대 수직 변형 ${number(record.maxDeflection * 1000, 2)} mm`
+    : status;
+  $("#failure-reasons").replaceChildren();
+  if (failed && record?.frame.active.length) {
+    const sites = record.frame.active.map(v => `${trafficNames.get(v.type)} ${number(v.distance, 2)} m (${v.memberId})`);
+    $("#failure-reasons").append(listItem(`중단 위치 · ${sites.join(" / ")}`));
+  }
+  if (failed) renderHintText();
 }
 
 function memberInfo(forces, utilization) {
@@ -171,13 +157,17 @@ function memberInfo(forces, utilization) {
   if (detail && ratio) {
     const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
     parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
-    if (road) parts.push(`최대 휨 모멘트 ${number(Math.abs(detail.moment) / 1000, 2)} kN·m`);
-    parts.push(`사용률 ${number(ratio.utilization * 100)}%`);
+    if (road) {
+      parts.push(`휨 ${number(Math.abs(detail.moment) / 1000, 2)} kN·m`, `전단 ${number(Math.abs(detail.shear) / 1000, 2)} kN`);
+    }
+    parts.push(`위험도 ${number(Math.max(ratio.utilization, ratio.deflectionRatio ?? 0) * 100)}%`);
   }
   info.textContent = parts.join(" · ");
 }
 
 function renderStructure() {
+  const motion = analysisResult?.displacements ?? {};
+  const hotNodes = new Set();
   const forces = new Map(analysisResult?.memberForces?.map((force) => [force.memberId, force]));
   const utilization = new Map(analysisResult?.memberUtilizations?.map((item) => [item.memberId, item]));
   const risks = new Set(analysisResult?.riskMemberIds);
@@ -185,24 +175,45 @@ function renderStructure() {
   const members = [];
   const warnings = [];
   let roadCount = 0;
-  for (const { member, a, b } of memberSegments(design)) {
+  for (const { member, a: from, b: to } of memberSegments(design)) {
+    const a = displaced(from, motion[from.id]), b = displaced(to, motion[to.id]);
     const road = memberType(member) === MEMBER_TYPES.ROAD;
     if (road) roadCount += 1;
     const force = forces.get(member.id);
     const ratio = utilization.get(member.id);
     const classes = ["member", road ? "road" : "truss"];
-    if (force && !road) classes.push(`is-${force.type}`);
-    if (road && Math.abs(force?.moment ?? 0) > 1e-6) classes.push("is-bending");
+    if (force) classes.push(`is-${force.type}`);
+    if (road && force?.type === "zero" && Math.abs(force.moment) > 1e-6) classes.push("is-bending");
     if (risks.has(member.id)) classes.push("is-failed");
-    if (ratio?.code === "bending_strength" && risks.has(member.id)) classes.push("is-bending-failed");
+    if (ratio?.code === "bending_strength" && ratio.utilization > 1) classes.push("is-bending-failed");
     if (isSelected("member", member.id)) members.push(line(a, b, `selection-outline ${road ? "road" : "truss"}`));
-    if (!road && risks.has(member.id)) members.push(line(a, b, "risk-outline"));
-    members.push(line(a, b, classes.join(" "), {
-      "data-member-id": member.id,
-      ...(ratio && { "data-utilization": ratio.utilization }),
-    }));
-    if (risks.has(member.id)) {
-      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const failed = risks.has(member.id);
+    const points = force?.profile ? roadPoints(from, to, force.profile) : [a, b];
+    const path = points.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ");
+    const center = displaced({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+      force?.profile?.find(p => p.position === 0.5) ?? { x: ((motion[from.id]?.x ?? 0) + (motion[to.id]?.x ?? 0)) / 2,
+        y: ((motion[from.id]?.y ?? 0) + (motion[to.id]?.y ?? 0)) / 2 });
+    let shape = path;
+    if (failed && ratio?.code === "buckling" && ratio.utilization > 1) {
+      const length = memberLength(a, b);
+      shape = `M${a.x} ${a.y}Q${center.x - 14 * (b.y - a.y) / length} ${center.y + 14 * (b.x - a.x) / length} ${b.x} ${b.y}`;
+    } else if (failed && ratio?.code === "tension_strength" && ratio.utilization > 1) {
+      const dx = b.x - a.x, dy = b.y - a.y;
+      shape = `M${a.x} ${a.y}l${dx * 0.43} ${dy * 0.43}M${a.x + dx * 0.57} ${a.y + dy * 0.57}L${b.x} ${b.y}`;
+    }
+    if (failed || Math.max(ratio?.utilization ?? 0, ratio?.deflectionRatio ?? 0) >= 0.8) {
+      hotNodes.add(from.id);
+      hotNodes.add(to.id);
+      members.push(svgElement("path", { d: shape, class: "risk-outline" }));
+    }
+    members.push(svgElement("path", { d: shape, class: classes.join(" "),
+      "data-member-id": member.id, ...(ratio && { "data-utilization": ratio.utilization }) }));
+    if (failed) {
+      const failure = analysisResult.failureDetails.filter(f => f.memberId === member.id)
+        .sort((a, b) => b.utilization - a.utilization)[0];
+      const t = failure?.position ?? 0.5;
+      const mid = road ? displaced({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t },
+        force?.profile?.find(p => p.position === t)) : center;
       const marker = svgElement("g", {
         class: "warning-marker", "data-hint-member-id": member.id, role: "button", tabindex: 0,
         "aria-label": `${member.id} 구간 실패 원인 보기`,
@@ -214,11 +225,11 @@ function renderStructure() {
   $("#members-layer").replaceChildren(...members);
   $("#hint-layer").replaceChildren(...warnings);
   $("#piers-layer").replaceChildren(...design.piers.map((pier) => pierArt(
-    nodeById(pier.topNodeId), pier.ground, isSelected("pier", pier.id) ? "pier is-selected" : "pier", pier.id,
+    displaced(nodeById(pier.topNodeId), motion[pier.topNodeId]), pier.ground, isSelected("pier", pier.id) ? "pier is-selected" : "pier", pier.id,
   )));
   $("#nodes-layer").replaceChildren(...design.nodes.map((node) => {
     const className = node.fixed ? "node fixed" : pierTops.has(node.id) ? "node pier-node" : "node";
-    const element = circle(node, node.fixed ? 9 : 6, className);
+    const element = circle(displaced(node, motion[node.id]), node.fixed ? 9 : 6, className + (hotNodes.has(node.id) ? " risk-node" : ""));
     element.dataset.nodeId = node.id;
     return element;
   }));
@@ -232,34 +243,35 @@ function renderStructure() {
 function render() {
   renderStructure();
   const roadConnected = Boolean(findRoadPath(design));
-  const setup = prepareStaticTest(design, editorTest);
+  const locked = Boolean(experiment);
   const roadGuide = $("#road-guide");
+  roadGuide.hidden = locked;
   roadGuide.textContent = roadConnected
-    ? "도로 연결 완료! 부재·교각으로 보강하거나 하중 실험을 해 보세요."
+    ? "도로 연결 완료! 부재·교각으로 보강하거나 통행 실험을 해 보세요."
     : suggestedRoadStart()
       ? "첫 도로는 왼쪽 시작점에서 출발해요. 끝점을 누르거나 드래그해 설치하세요."
       : "초록색 도착점까지 도로를 이어 보세요. 도로가 연결되면 하중을 전달할 수 있어요.";
   svg.classList.toggle("road-connected", roadConnected);
   const badge = $("#connection-status");
-  badge.textContent = setup.error ? "설계 중" : "실험 준비 완료";
-  badge.classList.toggle("is-ready", !setup.error);
-  const loadPoint = $("#load-point-message");
-  loadPoint.hidden = Boolean(setup.error);
-  if (setup.target) {
-    loadPoint.textContent = setup.target.memberId
-      ? "도로 경로 중앙 부근에 임시 정적 하중을 적용해요."
-      : `중앙 절점 ${setup.target.nodeId}에 임시 정적 하중을 적용해요.`;
-  }
-  $("#delete-member").disabled = !selected;
-  $("#undo-design").disabled = !history.canUndo;
-  $("#redo-design").disabled = !history.canRedo;
-  $("#reset-design").disabled = !design.members.length && !design.piers.length;
-  renderLoad(setup.target);
-  renderAnalysis(setup);
+  badge.textContent = locked ? "통행 실험" : roadConnected ? "도로 연결" : "설계 중";
+  badge.classList.toggle("is-ready", roadConnected);
+  const finished = experiment?.phase === "finished";
+  $("#run-analysis").disabled = !roadConnected || !Object.values(inventory.counts).some(Boolean) || (locked && !finished);
+  $("#run-analysis").textContent = finished ? "▶ 다시 실험" : "▶ 통행 실험";
+  $("#exit-test").hidden = !locked;
+  $("#exit-test").textContent = finished ? "설계 수정" : "실험 취소";
+  $("#experiment-strip").hidden = !locked;
+  $("#peak-state").hidden = !(finished && experiment.record?.frame.result.passed);
+  $("#delete-member").disabled = locked || !selected;
+  $("#undo-design").disabled = locked || !history.canUndo;
+  $("#redo-design").disabled = locked || !history.canRedo;
+  $("#reset-design").disabled = locked || (!design.members.length && !design.piers.length);
+  document.querySelectorAll("[data-tool]").forEach(button => { button.disabled = locked; });
+  inventory.lock(locked);
+  renderAnalysis();
 }
 
 function invalidateAnalysis() {
-  analysisStale ||= Boolean(analysisResult);
   analysisResult = null;
   hintVisibility.reset();
 }
@@ -273,6 +285,7 @@ function updateDesign(next, label) {
 }
 
 function edit(perform, label) {
+  if (experiment) return;
   const result = history.apply(perform);
   if (result.ok) updateDesign(result.design, label);
   else guide(result.message, true);
@@ -297,13 +310,13 @@ function selectTarget(target, warning = false) {
 }
 
 function renderSnap(snap) {
-  previewLayer.replaceChildren(...(snap?.target ? [circle(snap.point, 12, "snap-marker")] : []));
+  previewLayer.replaceChildren(...(snap?.target ? [circle(snap.point, 12, snap.target === "node" ? "snap-marker attached" : "snap-marker")] : []));
 }
 
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
-  drag = { tool, from: pointer, previous: pointer };
-  if (tool === "pan") return;
+  drag = { tool: experiment ? "pan" : tool, from: pointer, previous: pointer };
+  if (drag.tool === "pan") return;
   if (tool === "select" || pointer.warning) {
     drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
     if (drag.target?.kind === "member") {
@@ -344,6 +357,8 @@ function previewDrag(pointer) {
   }
   if (drag.tool === "select" || drag.from.warning) return;
   const snap = dragPoint(pointer);
+  drag.magnetId = snap.point.id;
+  drag.previewSnap = snap;
   if (drag.tool === "pier") {
     const { point } = snap;
     const ground = { x: point.x, y: DEFAULT_EDIT_SETTINGS.groundY };
@@ -354,7 +369,7 @@ function previewDrag(pointer) {
         if (b.id === drag.nodeId) parts.push(line(a, point, "preview"));
       }
     }
-    parts.push(circle(point, 11, "snap-marker"));
+    parts.push(circle(point, 11, snap.target === "node" ? "snap-marker attached" : "snap-marker"));
     previewLayer.replaceChildren(...parts);
     return;
   }
@@ -366,13 +381,13 @@ const isVerticalRoad = (start, snap, type) => type === "road" && !samePoint(star
 function previewMember(start, snap, type) {
   const end = memberEnd(start, snap, type);
   if (isVerticalRoad(start, snap, type)) {
-    previewLayer.replaceChildren(circle(start, 7, "snap-marker"));
+    previewLayer.replaceChildren(circle(start, 7, start.id ? "snap-marker attached" : "snap-marker"));
     return;
   }
   const parts = [
     line(start, end.point, `preview ${type}`),
-    circle(start, 7, "snap-marker"),
-    circle(end.point, 11, "snap-marker"),
+    circle(start, 7, start.id ? "snap-marker attached" : "snap-marker"),
+    circle(end.point, 11, end.target === "node" ? "snap-marker attached" : "snap-marker"),
   ];
   if (end.limited) {
     parts.push(svgElement("text", {
@@ -394,9 +409,15 @@ function finishDrag(pointer) {
   if (action.tool === "pan") {
     previewDrag(pointer);
     cancelDrag();
+    if (!moved && experiment?.phase === "finished" && action.from.member) {
+      selected = { kind: "member", id: action.from.member };
+      renderStructure();
+      guide($("#member-info").textContent);
+      if (action.from.warning) { renderHintText(); hintVisibility.reopen(); }
+    }
     return;
   }
-  const snapped = action.tool !== "select" && !action.from.warning ? dragPoint(pointer) : null;
+  const snapped = action.tool !== "select" && !action.from.warning ? action.previewSnap : null;
   cancelDrag();
   if (action.from.warning || action.tool === "select") {
     if (!moved) selectTarget(action.target, Boolean(action.from.warning));
@@ -433,6 +454,8 @@ const pointers = createPointerInteraction({
 const readPointer = (event) => ({
   ...clientPoint(event), id: event.pointerId, type: event.pointerType,
   warning: event.target.closest("[data-hint-member-id]")?.dataset.hintMemberId,
+  member: event.target.closest("[data-hint-member-id]")?.dataset.hintMemberId ??
+    event.target.closest("[data-member-id]")?.dataset.memberId,
 });
 svg.addEventListener("pointerdown", (event) => {
   if (event.button !== 0) return;
@@ -444,7 +467,7 @@ svg.addEventListener("pointerdown", (event) => {
 svg.addEventListener("pointermove", (event) => {
   const pointer = readPointer(event);
   if (pointers.active) pointers.move(pointer);
-  else if (pointer.type === "mouse" && ["road", "truss", "pier"].includes(tool)) {
+  else if (!experiment && pointer.type === "mouse" && ["road", "truss", "pier"].includes(tool)) {
     const start = tool === "road" && suggestedRoadStart();
     if (start) previewMember(start, snapPoint(pointer), tool);
     else renderSnap(snapPoint(pointer));
@@ -536,19 +559,75 @@ function zoomFromCenter(factor) {
 $("#zoom-out").addEventListener("click", () => zoomFromCenter(0.8));
 $("#zoom-in").addEventListener("click", () => zoomFromCenter(1.25));
 $("#fit-view").addEventListener("click", () => { pointers.reset(); showView(FIT_VIEW); });
-$("#load-slider").addEventListener("input", () => {
-  $("#load-value").value = `${loadN() / 1000} kN`;
-  invalidateAnalysis();
+function leaveExperiment() {
+  if (!experiment) return;
+  experiment.stop?.();
+  pointers.reset();
+  selected = experiment.selection;
+  experiment = null;
+  analysisResult = null;
+  svg.classList.remove("in-transit", "approved", "unstable");
+  hintVisibility.reset();
+  drawTraffic();
+  guide(tools[tool][1]);
   render();
-});
-$("#run-analysis").addEventListener("click", () => {
-  analysisResult = runStaticTest(design, loadN(), editorTest);
-  analysisStale = false;
+}
+
+$("#peak-state").onclick = () => {
+  const record = experiment.record;
+  experiment.showPeak = !experiment.showPeak;
+  const frame = experiment.showPeak ? record.worst : record.frame;
+  analysisResult = frame.result;
+  drawTraffic(frame.active, frame.result.memberForces);
+  renderStructure();
+  $("#arrival-count").textContent = experiment.showPeak ? `최대 위험 · ${number(frame.time, 2)}초` : `도착 ${frame.arrived} / ${record.total}`;
+  $("#peak-state").textContent = experiment.showPeak ? "도착 순간" : "최대 위험 순간";
+};
+$("#exit-test").onclick = leaveExperiment;
+$("#run-analysis").onclick = () => {
+  if (experiment) leaveExperiment();
+  pointers.reset();
+  hintVisibility.reset();
+  analysisResult = null;
+  experiment = { phase: "checking", selection: selected };
   selected = null;
+  $("#arrival-count").textContent = "출발 준비";
+  $("#peak-state").textContent = "최대 위험 순간";
+  guide("통행 실험 중에는 건설 도구가 잠겨요.");
   render();
-  if (analysisResult.passed) hintVisibility.reset();
-  else hintVisibility.autoShow();
-});
+  experiment.stop = playTraffic(design, inventory.counts, () => $("#traffic-speed").value, ({ total }) => {
+    experiment.phase = "playing";
+    svg.classList.add("in-transit");
+    $("#arrival-count").textContent = `도착 0 / ${total}`;
+    renderAnalysis();
+  }, record => {
+    const { frame, done, total } = record;
+    if (experiment.record?.samples === record.samples && !done) return;
+    experiment.record = record;
+    analysisResult = frame.result;
+    if (done) {
+      experiment.phase = "finished";
+      svg.classList.remove("in-transit");
+      svg.classList.toggle("approved", frame.result.passed);
+      if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
+      else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
+    }
+    drawTraffic(frame.active, frame.result.memberForces);
+    $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
+    if (done) {
+      render();
+      if (!frame.result.passed) hintVisibility.close();
+    } else renderStructure();
+  }, error => {
+    analysisResult = error;
+    experiment.phase = "finished";
+    svg.classList.toggle("unstable", error.analysisStatus === "unstable");
+    $("#arrival-count").textContent = "출발 보류";
+    guide(error.failureReasons[0], true);
+    render();
+    hintVisibility.close();
+  });
+};
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());
 
@@ -561,7 +640,7 @@ svg.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
-  if (event.target.closest("input, textarea, [contenteditable]")) return;
+  if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
     event.preventDefault();
     $("#delete-member").click();

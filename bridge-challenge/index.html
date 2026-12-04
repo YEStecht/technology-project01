@@ -19,19 +19,23 @@
         </div>
         <span class="status-badge" id="connection-status">설계 준비</span>
       </header>
-      <div class="load-toolbar" aria-label="임시 정적 하중 설정과 실험">
-        <label for="load-slider">정적 하중</label>
-        <input id="load-slider" type="range" min="10" max="200" step="10" value="50" />
-        <output id="load-value" for="load-slider">50 kN</output>
-        <button id="run-analysis" data-action="load-test" type="button">▶ 하중 실험</button>
-        <small id="load-point-message" hidden></small>
+      <div class="traffic-toolbar">
+        <button id="run-analysis" type="button">▶ 통행 실험</button>
+        <label class="speed-label">재생 속도
+          <select id="traffic-speed"><option value="1">1배속</option><option value="2">2배속</option><option value="instant">즉시 결과</option></select>
+        </label>
+        <button id="exit-test" type="button" hidden>실험 취소</button>
       </div>
+      <details class="traffic-inventory" id="traffic-settings">
+        <summary>통행 편성 <span id="traffic-count"></span></summary>
+        <div id="traffic-items"></div>
+      </details>
 
       <div class="hint-region" aria-label="설계 힌트 알림 영역">
-        <button class="show-hint-button" id="show-hint" type="button" hidden>💡 힌트 보기</button>
+        <button class="show-hint-button" id="show-hint" type="button" hidden>원인 보기</button>
         <aside class="design-hints" id="design-hints" hidden>
           <button class="close-hint-button" id="close-hint" type="button" aria-label="설계 힌트 닫기">×</button>
-          <h4>💡 설계 힌트</h4>
+          <h4>실험 원인</h4>
           <p class="hint-cause" id="hint-cause"></p>
           <p class="hint-text" id="hint-text"></p>
           <ul id="additional-hints"></ul>
@@ -47,7 +51,7 @@
           <desc id="canvas-desc">하천 양쪽의 지지점 사이에 도로와 부재를 그리고 교각을 배치합니다.</desc>
           <defs>
             <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <circle cx="0" cy="0" r="2.2" fill="#75adbd" />
+              <path d="M0 40V0H40 M40 0V40H0" fill="none" stroke="#788e9c" stroke-width="1.35" vector-effect="non-scaling-stroke" />
             </pattern>
           </defs>
           <rect width="960" height="520" fill="#e3f6ff" />
@@ -69,12 +73,13 @@
           <g id="members-layer"></g>
           <g id="nodes-layer"></g>
           <circle class="goal-ring" cx="840" cy="360" r="15" aria-hidden="true" />
-          <g id="load-layer"></g>
+          <g id="traffic-layer" aria-hidden="true"></g>
           <g id="hint-layer"></g>
           <g id="preview-layer"></g>
         </svg>
       </div>
 
+      <div class="experiment-strip" id="experiment-strip" hidden><strong id="arrival-count"></strong><span id="deformation-key"></span><button id="peak-state" type="button" hidden>최대 위험 순간</button></div>
       <div class="design-footer">
         <div class="design-tools">
           <div class="inventory">
@@ -141,7 +146,8 @@
           <li>선택·삭제 도구는 절점 사이의 구간 하나를 선택합니다. 선택 삭제를 눌러 확정하세요.</li>
           <li>마우스 휠로 확대·축소하고, 터치 화면에서는 두 손가락으로 확대·축소하거나 화면을 옮깁니다.</li>
           <li>한 칸은 1 m예요. 도로와 일반 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
-          <li>임시 정적 하중은 도로 경로 중앙 부근에 적용해요. 일반 부재만 사용한 교량은 중앙 부근 절점에 적용합니다.</li>
+          <li>통행 대상마다 중량을 하나의 수직 집중하중으로 옮겨 가며 계산해요. 갈림길에서는 도로 구간이 가장 적은 경로를 이용하고, 동률이면 먼저 설치한 구간을 따라가요.</li>
+          <li>교육용 준정적 실험이에요. 자중·충격·진동·피로와 파손 후 붕괴는 계산하지 않아요. 끊어짐과 좌굴은 기준을 넘은 부재의 원인 표시예요. 도로 수직 변형의 게임 기준은 <span id="limit-mm"></span> mm예요.</li>
           <li>왼쪽 힌지는 수평·수직을, 오른쪽 롤러와 교각은 수직을 지지해요. 도로는 휨과 축력을, 일반 부재는 축력을 전달합니다.</li>
         </ul>
       </details>
