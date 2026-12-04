@@ -15,6 +15,10 @@ const HINTS = {
     cause: "압축(누르는 힘)이 허용 기준을 넘은 부재가 있어요.",
     hint: "이 부재에 큰 압축력이 작용하고 있어요. 주변 부재의 배치를 바꿔 볼까요?",
   },
+  bending_strength: {
+    cause: "거더 단면의 가장자리 응력이 허용 기준을 넘었어요.",
+    hint: "교각 위치를 바꾸면 거더의 휨이 어떻게 달라질까요?",
+  },
   buckling: {
     cause: "긴 압축 부재가 옆으로 휘는 좌굴 기준을 넘었어요.",
     hint: "길고 가는 부재는 압축에 약해요. 압축 부재의 길이를 줄일 방법이 있을까요?",
@@ -29,7 +33,7 @@ const HINTS = {
   },
 };
 
-const PRIORITY = ["disconnected", "unstable", "buckling", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const PRIORITY = ["disconnected", "unstable", "buckling", "bending_strength", "tension_strength", "compression_strength", "load_point", "numeric_error"];
 const NEUTRAL = {
   cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
   hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",

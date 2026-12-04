@@ -82,15 +82,14 @@ test("향후 점수 계산용 결과 필드를 모두 반환", () => {
   }
 });
 
-test("도로와 교각은 기존 트러스 해석에서 명시적으로 거부한다", () => {
+test("기존 화면 진입점에서 도로와 교각도 해석한다", () => {
   const withRoad = triangle();
   withRoad.members[0].type = "road";
   const withPier = triangle();
   withPier.piers = [{ id: "P1", topNodeId: "N3" }];
   for (const design of [withRoad, withPier]) {
     const result = analyzeTruss(design, { loadN: 10_000, loadNodeId: "N3" });
-    assert.equal(result.analysisStatus, "invalid");
-    assert.equal(result.failureDetails[0].code, "unsupported_model");
+    assert.equal(result.analysisStatus, "completed");
   }
 });
 

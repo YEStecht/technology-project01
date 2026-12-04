@@ -1,4 +1,5 @@
-import { GRID_SIZE, connectedNodeIds, isBridgeConnected, memberType, MEMBER_TYPES, nodeRestraints } from "./bridge-model.js";
+import { GRID_SIZE, connectedNodeIds, memberType, nodeRestraints } from "./bridge-model.js";
+import { addRoadLoad, createElement, dot, recoverElement } from "./structural-elements.js";
 
 export const MATERIAL = Object.freeze({
   elasticModulus: 200e9,
@@ -10,17 +11,22 @@ export const MATERIAL = Object.freeze({
   bucklingSafetyFactor: 2,
 });
 
+// Provisional educational properties (Pa, m², m⁴, m³). One grid cell is one metre.
+export const ROAD_MATERIAL = Object.freeze({ ...MATERIAL, area: 0.02, momentOfInertia: 2e-4, sectionModulus: 0.001 });
+
 const emptyResult = (design, load) => ({
   analysisStatus: "invalid",
   passed: false,
-  load,
-  nodeCount: design.nodes.length,
-  memberCount: design.members.length,
+  load: Number.isFinite(load) ? load : null,
+  nodeCount: design?.nodes?.length ?? 0,
+  memberCount: design?.members?.length ?? 0,
   totalMemberLength: 0,
   memberForces: [],
   memberUtilizations: [],
   maxUtilization: null,
   reactions: {},
+  displacements: {},
+  riskMemberIds: [],
   failureReasons: [],
   failureDetails: [],
 });
@@ -36,14 +42,19 @@ export function findLoadNode(design) {
 
 function solve(matrix, vector) {
   const n = vector.length;
-  const augmented = matrix.map((row, index) => [...row, vector[index]]);
-  const scale = Math.max(1, ...matrix.flat().map(Math.abs));
+  const scales = matrix.map((row, i) => Math.sqrt(row[i]));
+  if (scales.some(s => !Number.isFinite(s))) throw new Error("numeric");
+  if (scales.includes(0)) throw new Error("singular");
+  const augmented = matrix.map((row, i) => [
+    ...row.map((v, j) => v / scales[i] / scales[j]), vector[i] / scales[i],
+  ]);
   for (let column = 0; column < n; column += 1) {
     let pivot = column;
     for (let row = column + 1; row < n; row += 1) {
       if (Math.abs(augmented[row][column]) > Math.abs(augmented[pivot][column])) pivot = row;
     }
-    if (Math.abs(augmented[pivot][column]) < scale * 1e-10) throw new Error("singular");
+    if (augmented[pivot][column] === 0) throw new Error("singular");
+    if (Math.abs(augmented[pivot][column]) <= Number.EPSILON * n * 8) throw new Error("rank");
     [augmented[column], augmented[pivot]] = [augmented[pivot], augmented[column]];
     for (let row = column + 1; row < n; row += 1) {
       const ratio = augmented[row][column] / augmented[column][column];
@@ -56,139 +67,210 @@ function solve(matrix, vector) {
     answer[row] = (augmented[row][n] - known) / augmented[row][row];
     if (!Number.isFinite(answer[row])) throw new Error("numeric");
   }
-  return answer;
+  return answer.map((v, i) => v / scales[i]);
 }
 
-export function analyzeTruss(design, { loadN, loadNodeId, gridSize = GRID_SIZE, material = MATERIAL } = {}) {
+// A zero-energy motion has zero axial extension. A frame must also rotate
+// rigidly: both end rotations equal its transverse chord slope. Check these
+// geometric constraints independently of E, A and I when a pivot is doubtful.
+function hasMechanism(elements, free) {
+  const rows = [];
+  for (const { road, axes, L, dofs } of elements) {
+    const modes = road ? [[-1, 0, 0, 1, 0, 0], [0, 1, L, 0, -1, 0], [0, 0, 1, 0, 0, -1]] : [[-1, 1]];
+    for (const mode of modes) {
+      const coefficients = new Map(dofs.map((d, i) => [d, dot(axes[i], mode)]));
+      rows.push(free.map(d => coefficients.get(d) ?? 0));
+    }
+  }
+  let rank = 0;
+  for (let col = 0; col < free.length; col++) {
+    let pivot = rank;
+    for (let i = rank + 1; i < rows.length; i++) {
+      if (Math.abs(rows[i][col]) > Math.abs(rows[pivot][col])) pivot = i;
+    }
+    if (!rows[pivot] || Math.abs(rows[pivot][col]) <= 32 * Number.EPSILON * free.length) return true;
+    [rows[pivot], rows[rank]] = [rows[rank], rows[pivot]];
+    for (let i = rank + 1; i < rows.length; i++) {
+      const factor = rows[i][col] / rows[rank][col];
+      for (let j = col; j < free.length; j++) rows[i][j] -= factor * rows[rank][j];
+    }
+    rank++;
+  }
+  return false;
+}
+
+const positive = v => Number.isFinite(v) && v > 0;
+const validId = id => typeof id === "string" && id.length > 0;
+const finiteResult = v => typeof v === "number" ? Number.isFinite(v)
+  : !v || typeof v !== "object" || Object.values(v).every(finiteResult);
+
+// Each entry represents one physical load. fx, fy are global newtons (+y down).
+// Road position is a fraction measured from startNodeId. At 0/1 the load
+// follows only the nodal path, shared by every member meeting at that node.
+function assembleLoads(entries, nodes, elements, size) {
+  const rhs = Array(size).fill(0);
+  const byMember = new Map(elements.map(e => [e.member.id, e]));
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object") return null;
+    const { nodeId, memberId, position, fx = 0, fy = 0 } = entry;
+    if (![fx, fy].every(Number.isFinite) || (nodeId === undefined) === (memberId === undefined)) return null;
+    let node = nodes.get(nodeId);
+    if (memberId !== undefined) {
+      const e = byMember.get(memberId);
+      if (!e?.road || !Number.isFinite(position) || position < 0 || position > 1) return null;
+      if (position > 0 && position < 1) {
+        addRoadLoad(e, position, fx, fy);
+        continue;
+      }
+      node = nodes.get(position === 0 ? e.member.startNodeId : e.member.endNodeId);
+    }
+    if (!node) return null;
+    rhs[node.dofs[0]] += fx;
+    rhs[node.dofs[1]] += fy;
+  }
+  for (const e of elements) {
+    e.dofs.forEach((d, i) => { rhs[d] += dot(e.axes[i], e.equivalent); });
+  }
+  return rhs;
+}
+
+function recoverNodalResults(nodes, gridSize, K, rhs, displacement) {
+  const residual = K.map((row, i) => dot(row, displacement) - rhs[i]);
+  const residuals = { force: 0, moment: 0 };
+  const balance = { x: 0, y: 0, moment: 0 };
+  const scales = { x: 0, y: 0, moment: 0 };
+  const reactions = new Map(), displacements = new Map();
+  const origin = nodes.values().next().value;
+  for (const n of nodes.values()) {
+    const [x, y, r] = n.dofs;
+    if (!n.restraints.x) residuals.force = Math.max(residuals.force, Math.abs(residual[x]));
+    if (!n.restraints.y) residuals.force = Math.max(residuals.force, Math.abs(residual[y]));
+    if (r !== undefined && !n.restraints.rotation) residuals.moment = Math.max(residuals.moment, Math.abs(residual[r]));
+    const motion = { x: displacement[x], y: displacement[y] };
+    if (r !== undefined) motion.rotation = displacement[r];
+    displacements.set(n.id, motion);
+    const reaction = { x: n.restraints.x ? residual[x] : 0, y: n.restraints.y ? residual[y] : 0 };
+    if (r !== undefined) reaction.moment = n.restraints.rotation ? residual[r] : 0;
+    if (n.restraints.x || n.restraints.y || (r !== undefined && n.restraints.rotation)) reactions.set(n.id, reaction);
+    const dx = (n.x - origin.x) / gridSize, dy = (n.y - origin.y) / gridSize;
+    const moment = rhs[r] ?? 0, rm = reaction.moment ?? 0;
+    balance.x += rhs[x] + reaction.x;
+    balance.y += rhs[y] + reaction.y;
+    balance.moment += moment + rm + dx * (rhs[y] + reaction.y) - dy * (rhs[x] + reaction.x);
+    const sx = Math.abs(rhs[x]) + Math.abs(reaction.x), sy = Math.abs(rhs[y]) + Math.abs(reaction.y);
+    scales.x += sx;
+    scales.y += sy;
+    scales.moment += Math.abs(moment) + Math.abs(rm) + Math.abs(dx) * sy + Math.abs(dy) * sx;
+  }
+  const forceScale = Math.max(1, scales.x, scales.y);
+  const momentScale = Math.max(1, scales.moment);
+  if (residuals.force > 1e-7 * forceScale || residuals.moment > 1e-7 * momentScale ||
+      Math.hypot(balance.x, balance.y) > 1e-7 * forceScale ||
+      Math.abs(balance.moment) > 1e-7 * momentScale) return null;
+  return { reactions: Object.fromEntries(reactions), displacements: Object.fromEntries(displacements), balance, residuals };
+}
+
+export function analyzeBridge(design, { loads, loadN, loadNodeId, gridSize = GRID_SIZE,
+  material = MATERIAL, roadMaterial = ROAD_MATERIAL } = {}) {
   const result = emptyResult(design, loadN);
-  const byId = Object.fromEntries(design.nodes.map((node) => [node.id, node]));
-  result.totalMemberLength = design.members.reduce((sum, member) => {
-    const a = byId[member.startNodeId];
-    const b = byId[member.endNodeId];
-    return a && b ? sum + Math.hypot(b.x - a.x, b.y - a.y) / gridSize : sum;
-  }, 0);
-  const fail = (status, code, reason) => ({ ...result, analysisStatus: status, failureReasons: [reason], failureDetails: [{ code }] });
-  if (design.piers?.length || design.members.some((member) => memberType(member) !== MEMBER_TYPES.TRUSS)) {
-    return fail("invalid", "unsupported_model", "현재 실험에서는 일반 트러스 부재만 해석할 수 있어요.");
+  const fail = (code, reason, status = "invalid", memberId) => ({ ...result, analysisStatus: status,
+    failureReasons: [reason], failureDetails: [memberId ? { code, memberId } : { code }],
+    riskMemberIds: memberId ? [memberId] : [] });
+  const numeric = () => fail("numeric_error", "수치 계산을 안정적으로 마치지 못했습니다.", "numeric_error");
+  if (!Array.isArray(design?.nodes) || !design.nodes.length || !Array.isArray(design.members) || !design.members.length
+      || !positive(gridSize) || !Array.isArray(design.piers ?? [])) return fail("model_invalid", "설계 데이터를 확인해 주세요.");
+  for (const [settings, defaults] of [[material, MATERIAL], [roadMaterial, ROAD_MATERIAL]]) {
+    if (!Object.keys(defaults).every(k => positive(settings?.[k]))) return fail("material_invalid", "재료 상수를 확인해 주세요.");
   }
-  if (!byId.N1 || !byId.N2) return fail("invalid", "support_missing", "시작 또는 도착 지지점이 없습니다.");
-  if (!isBridgeConnected(design)) return fail("invalid", "disconnected", "오른쪽 도착 지지점까지 부재를 연결해 주세요.");
-  if (connectedNodeIds(design).size !== design.nodes.length) return fail("invalid", "disconnected_structure", "시작 지지점과 연결되지 않은 독립 구조가 있습니다.");
-  if (!Number.isFinite(loadN) || loadN <= 0) return fail("invalid", "load_invalid", "0보다 큰 하중을 설정해 주세요.");
-  if (!byId[loadNodeId] || loadNodeId === "N1" || loadNodeId === "N2") return fail("invalid", "load_point", "교량 중앙 부근에 하중을 받을 절점을 만들어 주세요.");
-
-  const pairs = new Set();
-  for (const member of design.members) {
-    const a = byId[member.startNodeId];
-    const b = byId[member.endNodeId];
-    if (!a || !b) return fail("invalid", "connection_invalid", `부재 ${member.id}의 절점 정보가 올바르지 않습니다.`);
-    if (a.x === b.x && a.y === b.y) return fail("invalid", "connection_invalid", `부재 ${member.id}의 길이가 0입니다.`);
-    const key = [a.id, b.id].sort().join("|");
-    if (pairs.has(key)) return fail("invalid", "connection_invalid", `중복된 부재 ${member.id}가 있습니다.`);
+  const nodes = new Map();
+  for (const n of design.nodes) {
+    if (!validId(n?.id) || nodes.has(n.id) || ![n.x, n.y].every(Number.isFinite)) return fail("node_invalid", "절점 정보를 확인해 주세요.");
+    const restraints = nodeRestraints(n);
+    if (typeof restraints !== "object" || Array.isArray(restraints) ||
+        !Object.values(restraints).every(v => typeof v === "boolean")) return fail("support_invalid", "지지 조건을 확인해 주세요.");
+    nodes.set(n.id, { ...n, restraints });
+  }
+  const pierIds = new Set();
+  for (const pier of design.piers ?? []) {
+    const n = nodes.get(pier?.topNodeId);
+    if (!n || !validId(pier.id) || pierIds.has(pier.id)) return fail("pier_invalid", "교각 정보를 확인해 주세요.");
+    pierIds.add(pier.id);
+    n.restraints = { y: true, ...n.restraints };
+  }
+  const roadNodes = new Set(), pairs = new Set(), memberIds = new Set();
+  for (const m of design.members) {
+    const a = nodes.get(m?.startNodeId), b = nodes.get(m?.endNodeId);
+    if (!a || !b || !validId(m.id) || memberIds.has(m.id) || !["road", "truss"].includes(memberType(m)) ||
+        (a.x === b.x && a.y === b.y) || (m.unsupportedLength !== undefined && !positive(m.unsupportedLength))) {
+      return fail("connection_invalid", "부재의 길이와 연결 정보를 확인해 주세요.", "invalid", m?.id);
+    }
+    const key = JSON.stringify([a.id, b.id].sort());
+    if (pairs.has(key)) return fail("connection_invalid", "중복된 부재가 있습니다.", "invalid", m.id);
     pairs.add(key);
+    memberIds.add(m.id);
+    if (m.type === "road") { roadNodes.add(a.id); roadNodes.add(b.id); }
   }
+  const visited = connectedNodeIds(design, nodes.has("N1") ? "N1" : design.nodes[0].id);
+  if (nodes.has("N2") && !visited.has("N2")) return fail("disconnected", "오른쪽 지지점까지 연결해 주세요.");
+  if (visited.size !== nodes.size) return fail("disconnected_structure", "연결되지 않은 독립 구조가 있습니다.");
 
-  const nodeIndex = new Map(design.nodes.map((node, index) => [node.id, index]));
-  const dofCount = design.nodes.length * 2;
-  const stiffness = Array.from({ length: dofCount }, () => Array(dofCount).fill(0));
-  const memberData = [];
-  let totalMemberLength = 0;
-  for (const member of design.members) {
-    const a = byId[member.startNodeId];
-    const b = byId[member.endNodeId];
-    const dx = (b.x - a.x) / gridSize;
-    const dy = (b.y - a.y) / gridSize;
-    const length = Math.hypot(dx, dy);
-    totalMemberLength += length;
-    const c = dx / length;
-    const s = dy / length;
-    const factor = material.elasticModulus * material.area / length;
-    const terms = [
-      [c * c, c * s, -c * c, -c * s], [c * s, s * s, -c * s, -s * s],
-      [-c * c, -c * s, c * c, c * s], [-c * s, -s * s, c * s, s * s],
-    ];
-    const dofs = [nodeIndex.get(a.id) * 2, nodeIndex.get(a.id) * 2 + 1, nodeIndex.get(b.id) * 2, nodeIndex.get(b.id) * 2 + 1];
-    for (let row = 0; row < 4; row += 1) for (let column = 0; column < 4; column += 1) {
-      stiffness[dofs[row]][dofs[column]] += factor * terms[row][column];
+  let size = 0;
+  const free = [];
+  for (const n of nodes.values()) {
+    const dirs = roadNodes.has(n.id) ? ["x", "y", "rotation"] : ["x", "y"];
+    n.dofs = dirs.map(dir => {
+      if (!n.restraints[dir]) free.push(size);
+      return size++;
+    });
+  }
+  const elements = design.members.map(m => createElement(m, nodes.get(m.startNodeId), nodes.get(m.endNodeId),
+    gridSize, m.type === "road" ? roadMaterial : material));
+  const total = elements.reduce((sum, e) => sum + e.L, 0);
+  if (!Number.isFinite(total) || elements.some(e => ![e.L, e.ea, e.ei, e.unsupported].every(positive))) return numeric();
+  result.totalMemberLength = total;
+  if (loads === undefined) {
+    if (!positive(loadN)) return fail("load_invalid", "0보다 큰 하중을 설정해 주세요.");
+    if (!nodes.has(loadNodeId) || loadNodeId === "N1" || loadNodeId === "N2") return fail("load_point", "교량 중앙 부근에 하중을 받을 절점을 만들어 주세요.");
+    loads = [{ nodeId: loadNodeId, fy: loadN }];
+  } else if (loadN !== undefined || loadNodeId !== undefined) return fail("load_invalid", "하중 입력 형식을 확인해 주세요.");
+  const rhs = Array.isArray(loads) && assembleLoads(loads, nodes, elements, size);
+  if (!rhs) return fail("load_invalid", "하중 위치와 크기를 확인해 주세요.");
+  const K = Array.from({ length: size }, () => Array(size).fill(0));
+  for (const e of elements) {
+    for (const [i, row] of e.dofs.entries()) {
+      for (const [j, col] of e.dofs.entries()) K[row][col] += e.stiffness[i][j];
     }
-    memberData.push({ member, length, c, s, dofs });
   }
-
-  const loads = Array(dofCount).fill(0);
-  loads[nodeIndex.get(loadNodeId) * 2 + 1] = loadN;
-  const constrained = new Set();
-  design.nodes.forEach((node, index) => {
-    const { x, y } = nodeRestraints(node);
-    if (x) constrained.add(index * 2);
-    if (y) constrained.add(index * 2 + 1);
-  });
-  const free = Array.from({ length: dofCount }, (_, index) => index).filter((index) => !constrained.has(index));
-  let freeDisplacements;
+  if (!finiteResult(K) || !finiteResult(rhs)) return numeric();
+  const displacement = Array(size).fill(0);
   try {
-    freeDisplacements = solve(free.map((row) => free.map((column) => stiffness[row][column])), free.map((row) => loads[row]));
+    const solution = solve(free.map(r => free.map(c => K[r][c])), free.map(i => rhs[i]));
+    free.forEach((d, i) => { displacement[d] = solution[i]; });
   } catch (error) {
-    const numericError = error.message === "numeric";
-    return {
-      ...result,
-      analysisStatus: numericError ? "numeric_error" : "unstable",
-      totalMemberLength,
-      failureReasons: [numericError ? "수치 계산 중 오류가 발생했습니다." : "구조 불안정: 부재만으로 모양을 유지할 수 없습니다."],
-      failureDetails: [{ code: numericError ? "numeric_error" : "unstable" }],
-    };
+    if (error.message !== "numeric" && hasMechanism(elements, free))
+      return fail("unstable", "구조 불안정: 지지 조건과 부재 연결을 확인해 주세요.", "unstable");
+    return numeric();
   }
-  const displacements = Array(dofCount).fill(0);
-  free.forEach((dof, index) => { displacements[dof] = freeDisplacements[index]; });
+  const diagnostics = recoverNodalResults(nodes, gridSize, K, rhs, displacement);
+  if (!diagnostics) return numeric();
 
-  const memberForces = [];
-  const memberUtilizations = [];
-  const failureReasons = [];
-  const failureDetails = [];
-  for (const data of memberData) {
-    const localChange = [-data.c, -data.s, data.c, data.s]
-      .reduce((sum, coefficient, index) => sum + coefficient * displacements[data.dofs[index]], 0);
-    const force = material.elasticModulus * material.area / data.length * localChange;
-    const type = Math.abs(force) < 1e-6 ? "zero" : force > 0 ? "tension" : "compression";
-    const tensileCapacity = material.allowableTensileStress * material.area;
-    const compressiveYieldCapacity = material.allowableCompressiveStress * material.area;
-    const unsupportedLength = (data.member.unsupportedLength ?? data.length * gridSize) / gridSize;
-    const bucklingCapacity = Math.PI ** 2 * material.elasticModulus * material.momentOfInertia
-      / (material.effectiveLengthFactor * unsupportedLength) ** 2 / material.bucklingSafetyFactor;
-    const capacity = type === "compression" ? Math.min(compressiveYieldCapacity, bucklingCapacity) : tensileCapacity;
-    const utilization = Math.abs(force) / capacity;
-    const limitType = type === "compression" && bucklingCapacity < compressiveYieldCapacity ? "buckling" : "strength";
-    memberForces.push({ memberId: data.member.id, force, type, length: data.length });
-    memberUtilizations.push({ memberId: data.member.id, utilization, capacity, limitType });
-    if (utilization > 1) {
-      const code = limitType === "buckling" ? "buckling" : type === "tension" ? "tension_strength" : "compression_strength";
-      failureReasons.push(code === "buckling"
-        ? `${data.member.id}: 긴 압축 부재가 좌굴 허용 기준을 넘었습니다.`
-        : `${data.member.id}: ${type === "tension" ? "인장" : "압축"}력이 허용 강도를 넘었습니다.`);
-      failureDetails.push({ code, memberId: data.member.id, utilization });
+  const completed = { ...result, loadNodeId, analysisStatus: "completed", passed: true, maxUtilization: 0,
+    ...diagnostics,
+    memberForces: [], memberUtilizations: [], failureDetails: [], failureReasons: [], riskMemberIds: [] };
+  for (const e of elements) {
+    const { forces, utilization } = recoverElement(e, displacement);
+    completed.memberForces.push(forces);
+    completed.memberUtilizations.push(utilization);
+    completed.maxUtilization = Math.max(completed.maxUtilization, utilization.utilization);
+    if (utilization.utilization > 1) {
+      completed.passed = false;
+      completed.failureDetails.push(utilization);
+      completed.riskMemberIds.push(e.member.id);
+      const reason = utilization.code === "buckling" ? "좌굴" : "허용 강도";
+      completed.failureReasons.push(e.member.id + ": " + reason + " 기준을 넘었습니다.");
     }
   }
-
-  const reactionsVector = stiffness.map((row, index) => row.reduce((sum, value, column) => sum + value * displacements[column], 0) - loads[index]);
-  const reactions = Object.fromEntries(design.nodes.flatMap(({ id }, index) => {
-    const xDof = index * 2;
-    const yDof = xDof + 1;
-    const x = constrained.has(xDof);
-    const y = constrained.has(yDof);
-    return x || y ? [[id, { x: x ? reactionsVector[xDof] : 0, y: y ? reactionsVector[yDof] : 0 }]] : [];
-  }));
-  const maxUtilization = Math.max(0, ...memberUtilizations.map(({ utilization }) => utilization));
-  return {
-    analysisStatus: "completed",
-    passed: failureReasons.length === 0,
-    load: loadN,
-    loadNodeId,
-    nodeCount: design.nodes.length,
-    memberCount: design.members.length,
-    totalMemberLength,
-    memberForces,
-    memberUtilizations,
-    maxUtilization,
-    reactions,
-    failureReasons,
-    failureDetails,
-  };
+  return finiteResult(completed) ? completed : numeric();
 }
+
+export const analyzeTruss = analyzeBridge;
