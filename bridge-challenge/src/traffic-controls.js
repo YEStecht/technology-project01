@@ -70,6 +70,7 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
     onError({ passed: false, analysisStatus: "error", failureDetails: [],
       failureReasons: ["실험 계산을 완료하지 못했어요."] });
   };
-  worker.postMessage({ design, counts, modeId, toolOrder });
+  const { nodes, members, piers } = design;
+  worker.postMessage({ design: { nodes, members, piers }, counts, modeId, toolOrder });
   return stop;
 }

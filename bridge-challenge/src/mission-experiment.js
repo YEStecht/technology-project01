@@ -62,11 +62,11 @@ export function evaluateMission(design, mission, record) {
     if (arch.contributionN < minForceN) {
       if (arch.ribN < minForceN) return rejected("arch_path", "양쪽 교대까지 압축이 충분히 이어지지 않았어요. 도로 하중이 리브에 전달되는 연결부를 살펴보세요.");
       return rejected("arch_path", mission.approval.arch === "tie"
-        ? "리브가 눌릴 때 양끝을 잡는 힘이 부족해요. 타이의 인장이 한쪽 끝에서 다른 끝까지 이어지는지 보세요."
+        ? "리브가 눌릴 때 양끝을 잡는 힘이 부족해요. 도로와 아치 높이를 바꾸고 양끝 사이의 인장력을 비교해 보세요."
         : "리브가 눌릴 때 교대가 옆으로 받는 힘이 부족해요. 리브 양끝의 연결을 살펴보세요.");
     }
     if (mission.approval.spreadLimitM && arch.spreadM > mission.approval.spreadLimitM)
-      return rejected("arch_spread", "양끝이 너무 많이 벌어졌어요. 타이의 연결을 살펴보세요.");
+      return rejected("arch_spread", "양끝이 너무 많이 벌어졌어요. 아치 높이를 바꾸고 벌어짐을 비교해 보세요.");
   }
   const safetyMargin = 1 - use;
   const { marginTarget, deflectionTargetM } = mission.evaluation;

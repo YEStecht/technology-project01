@@ -1,7 +1,8 @@
+import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
 import {
-  addArch, addDesignMember, addPier, createEditHistory,
+  addDesignMember, addPier, createEditHistory,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
@@ -170,7 +171,7 @@ function memberInfo(forces, utilization) {
   const b = nodeById(member.endNodeId);
   const detail = forces.get(member.id);
   const ratio = utilization.get(member.id);
-  const parts = [`${TOOLS[memberType(member)].name} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
+  const parts = [`${connectionNames[member.autoRole] ?? TOOLS[memberType(member)].name} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
   if (detail && ratio) {
     const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
     parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
@@ -315,7 +316,7 @@ function updateDesign(next, label) {
 function edit(perform, label) {
   if (experiment) return;
   const result = history.apply(current => {
-    const next = perform(current);
+    const next = editConnectedDesign(current, perform, mission);
     if (!next.ok) return next;
     return terrainProblem(next.design, mission) ?? next;
   });
@@ -347,7 +348,7 @@ function renderSnap(snap) {
 }
 
 function archSnap(pointer) {
-  return editorSnap({nodes:design.nodes,members:[]}, worldPoint(pointer), 0, undefined,
+  return editorSnap({nodes:[...design.nodes,...(mission?.archSeats ?? [])],members:[]}, worldPoint(pointer), 0, undefined,
     nodeMagnetRadius(svg.getScreenCTM(),pointer.type),drag?.magnetId);
 }
 
@@ -362,7 +363,6 @@ function archPreview(candidate) {
   for (const p of [first,end,end ? null : candidate]) if (p) shapes.push(circle(p,9,"snap-marker attached"));
   previewLayer.replaceChildren(...shapes);
   $("#arch-actions").hidden = !first;
-  $("#confirm-arch").disabled = !end;
 }
 
 function clearArch() {
@@ -377,6 +377,7 @@ function moveArch(pointer) {
     drag.magnetId = drag.snap.id;
     archPreview(drag.snap);
   } else if (drag.adjust) {
+    if (Math.abs(pointer.y-drag.from.y) >= 3) drag.adjusted = true;
     archDraft.y = Math.max(40,Math.min(500,worldPoint(pointer).y + drag.offsetY));
     archPreview();
   }
@@ -392,20 +393,17 @@ function finishArch(pointer) {
     else {
       archDraft.end = drag.snap;
       archDraft.y = Math.max(40,(archDraft.start.y+drag.snap.y)/2-Math.abs(archDraft.start.x-drag.snap.x)/4);
-      guide("가운데 점을 위아래로 끌고 아치 설치를 누르세요.");
+      guide("가운데 점을 위아래로 끌었다 놓으세요.");
     }
+  } else if (drag.adjusted && canUse("rib") && !experiment) {
+    const {start,end,y} = archDraft;
+    if (edit(d=>drawConnectedArch(d,start,end,y),"아치를 설치했어요. 도로와 만나는 연결재는 자동으로 생겨요.")) return clearArch();
   }
   drag = null;
   archPreview();
 }
 
 $("#cancel-arch").onclick = () => { pointers.reset(); guide("시작점을 누르세요."); };
-$("#confirm-arch").onclick = () => {
-  if (!archDraft?.end || pointers.active || experiment || tool !== "rib" || !canUse(tool)) return;
-  const {start,end,y} = archDraft;
-  if (edit(d=>addArch(d,start,end,y),"아치를 설치했어요. 다음 시작점을 누르세요.")) clearArch();
-};
-
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
   if (!experiment && !canUse(tool)) return;
@@ -677,7 +675,11 @@ function erase(target) {
   if (experiment) return;
   pointers.reset();
   if (target.kind === "pier") edit((current) => removePier(current, target.id), "선택한 교각을 삭제했어요.");
-  else edit((current) => ({ ok: true, design: removeMember(current, target.id) }), "강조된 구간을 삭제했어요.");
+  else {
+    const member = design.members.find(m => m.id === target.id);
+    if (member?.autoRole) return guide("자동 연결재는 도로나 아치를 지우면 함께 갱신돼요.");
+    edit(current => ({ ok: true, design: removeMember(current, member?.editId ?? target.id) }), "강조된 구간을 삭제했어요.");
+  }
 }
 $("#undo-design").addEventListener("click", () => {
   pointers.reset();

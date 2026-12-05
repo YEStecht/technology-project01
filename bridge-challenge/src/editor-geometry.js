@@ -116,7 +116,8 @@ export function hitDesign(design, point, radius) {
   let best = radius;
   for (const { member, a, b } of memberSegments(design)) {
     const distance = memberLength(closestSegmentPoint(a, b, point), point);
-    if (distance <= best) {
+    // At a shared joint, keep the student-drawn member selectable.
+    if (distance <= best && (!member.autoRole || !hit || distance < best - GEOMETRY_EPSILON)) {
       hit = { kind: "member", id: member.id };
       best = distance;
     }

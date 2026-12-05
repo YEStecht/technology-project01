@@ -57,8 +57,8 @@ export function showBrief(m, progress) {
     const term = document.createElement("strong");
     term.textContent = m.approval.arch === "tie" ? "타이" : "교대";
     $("#mission-request").append(" ",term,m.approval.arch === "tie"
-      ? "는 양끝을 잡아당기는 연결 부재예요." : "는 아치가 옆으로 미는 힘을 받는 받침이에요.");
-    $("#mission-advice").append(` 리브를 따라 양끝까지 힘이 이어져야 해요. 처짐 한도는 ${m.approval.verticalLimitM*1000} mm예요. 같은 순간에 압축 경로와 ${m.approval.arch === "tie" ? "타이 인장 경로" : "수평 반력"}가 각각 ${m.approval.minForceN/1000} kN 이상이어야 해요.`);
+      ? "는 아치 양끝을 잡아 줘요. 같은 자리에 수평 도로가 있으면 거더가 그 역할을 해요." : "는 아치가 옆으로 미는 힘을 받는 받침이에요.");
+    $("#mission-advice").append(` 처짐 한도 ${m.approval.verticalLimitM*1000} mm · 압축 경로와 ${m.approval.arch === "tie" ? "타이 인장력" : "교대 수평 반력"} 각각 ${m.approval.minForceN/1000} kN 이상.`);
     if (m.approval.spreadLimitM) $("#mission-advice").append(` 양끝 벌어짐 한도는 ${m.approval.spreadLimitM*1000} mm예요.`);
   }
   const past = m ? progress.previous(m.id) : [];
@@ -94,7 +94,9 @@ export function showBrief(m, progress) {
         (n, i) =>
           `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${!n.restraints.x ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
       )
-      .join("");
+      .join("") + (m.archSeats ?? []).map(s =>
+        `<g transform="translate(${s.x} ${s.y})"><path d="M0 0 l-12 15 h24z" fill="#677269"/><circle r="5" fill="#25775d"/><text y="33" text-anchor="middle">아치 교대</text></g>`
+      ).join("");
   }
   const end = m?.supports[1] ?? { x: 840, y: 360 };
   $(".goal-ring").setAttribute("cx", end.x);

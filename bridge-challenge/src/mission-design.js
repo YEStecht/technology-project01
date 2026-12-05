@@ -70,7 +70,8 @@ export function terrainProblem(design, mission) {
   }
   for (const n of nodes.values()) {
     const anchor = supports.find((s) => s.id === n.id);
-    const expected = anchor?.restraints ?? { y: pierNodes.has(n.id) };
+    const seat = mission.archSeats?.some(p => memberLength(p,n) < EPS);
+    const expected = anchor?.restraints ?? (seat && n.restraints ? { x: true, y: true } : { y: pierNodes.has(n.id) });
     if (["x", "y", "rotation"].some((k) => Boolean(nodeRestraints(n)[k]) !== Boolean(expected[k]))) {
       return fail("support_invalid", "교각이 없는 절점은 땅에서 받쳐 줄 수 없어요.", n.id);
     }

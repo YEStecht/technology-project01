@@ -284,6 +284,7 @@ export function addDesignMember(design, start, end, options = {}) {
   const id = memberIds(draft.members)();
   draft.members.push({
     id, type,
+    ...(options.autoRole && { autoRole: options.autoRole }),
     startNodeId: nodeAt(draft, a, allocateNodeId).id,
     endNodeId: nodeAt(draft, b, allocateNodeId).id,
     sourceMemberId: id,
