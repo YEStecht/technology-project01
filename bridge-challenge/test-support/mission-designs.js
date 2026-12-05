@@ -1,5 +1,5 @@
 // Development fixtures use the same construction operations as pointer edits.
-import { addDesignMember, addPier, GRID_SIZE } from "../src/bridge-model.js";
+import { addArch, addDesignMember, addPier, GRID_SIZE } from "../src/bridge-model.js";
 import { initialDesign, groundAt } from "../src/mission-design.js";
 
 // Distances are grid cells from the left bank. Each fixture is independent of the UI bundle.
@@ -30,6 +30,8 @@ export function buildFixture(
     sideTriangle = false,
     archRise = 0,
     shoulders = false,
+    curve = false,
+    refinement = 1,
     tie = false,
   }
 ) {
@@ -49,11 +51,25 @@ export function buildFixture(
     const point = (x, rise) => ({ x: deck(x).x, y: deck(0).y - rise * GRID_SIZE });
     const xs = [0, 2, 4, 6, 8];
     const floor = xs.map((x) => point(x, x === 0 || x === 8 ? 0 : 1));
-    const rib = xs.map((x) => point(x, x === 4 ? archRise : x === 2 || x === 6 ? (shoulders ? 3 : 2) : 0));
+    const rib = xs.map((x) =>
+      point(
+        x,
+        curve
+          ? (archRise * x * (8 - x)) / 16
+          : x === 4
+            ? archRise
+            : x === 2 || x === 6
+              ? shoulders
+                ? 3
+                : 2
+              : 0
+      )
+    );
     for (let i = 1; i < xs.length; i++) {
       link(floor[i - 1], floor[i], "road");
-      link(rib[i - 1], rib[i], "rib");
+      if (!curve) link(rib[i - 1], rib[i], "rib");
     }
+    if (curve) take(addArch(design, rib[0], rib[4], rib[2].y, refinement));
     for (const i of [1, 2, 3]) link(floor[i], rib[i], "truss");
     if (tie) {
       link(deck(4), floor[2], "truss");

@@ -107,7 +107,7 @@
               <button class="tool-button item-slot" data-tool="pier" type="button" aria-label="교각" aria-describedby="inventory-description" aria-pressed="false">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#7b8b99" d="m14 12 15-5 8 5v27l-15 5-8-5z"/><path fill="#b9c6cd" d="M14 12l8 4v28l-8-5z"/><path fill="#dbe7eb" d="m8 11 22-7 12 6-21 8z"/><path fill="#a2afb9" d="m8 11 13 7 21-8v6l-21 8-13-7z"/></svg>
               </button>
-              <button type="button" class="tool-button item-slot" data-tool="rib" aria-label="아치 리브" aria-pressed="false">리브</button>
+              <button type="button" class="tool-button item-slot" data-tool="rib" aria-label="아치 리브" aria-pressed="false"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 36Q24 -17 42 36" fill="none" stroke="#80552c" stroke-width="5" stroke-linecap="round"/><g fill="#edc797" stroke="#704729" stroke-width="2.5"><circle cx="6" cy="36" r="4"/><circle cx="42" cy="36" r="4"/></g></svg></button>
               <button class="tool-button item-slot" data-tool="erase" type="button" aria-label="지우개" aria-describedby="inventory-description" aria-pressed="false">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#904975" d="M8 29 26 9q3-3 6 0l10 9q3 3 0 6L23 43H16l-8-8z"/><path fill="#ec91a7" d="m8 28 18-19q3-3 6 0l10 9q2 2 0 5L24 41h-8l-8-8z"/><path fill="#ffe4dc" d="m8 28 7-7 15 14-6 6h-8l-8-8z"/></svg>
               </button>
@@ -128,11 +128,12 @@
             <output id="zoom-value" aria-label="화면 배율">100%</output>
           </div>
         </div>
+        <div id="arch-actions" hidden><button type="button" id="confirm-arch">아치 설치</button> <button type="button" id="cancel-arch">취소</button></div>
         <p class="guide" id="design-message" role="status"></p>
         <div class="stats">
           <span>도로 <strong id="road-count">0</strong>구간</span>
           <span>트러스 부재 <strong id="member-count">0</strong>구간</span>
-          <span>리브 <strong id="rib-count">0</strong>구간</span>
+          <span>리브 <strong id="rib-count">0</strong>개</span>
           <span>교각 <strong id="pier-count">0</strong>개</span>
           <span>부재 총 길이 <strong id="total-length">0</strong>칸</span>
         </div>
@@ -158,11 +159,12 @@
       <details>
         <summary>조작 방법과 해석 가정 보기</summary>
         <ul>
-          <li>도로·트러스 부재·아치 리브는 양 끝을 드래그해 그립니다. 초록색 원은 연결 위치예요.</li>
+          <li id="arch-help">아치 리브는 시작점과 끝점을 누른 뒤 가운데 점을 위아래로 끌고 설치를 누르세요.</li>
+          <li>도로·트러스 부재는 양 끝을 드래그해 그립니다. 초록색 원은 연결 위치예요.</li>
           <li>교각은 한 번 눌러 배치하고, 교각 상단을 드래그해 옮깁니다.</li>
           <li>지우개로 구간이나 교각을 한 번 누르면 지워져요. 실행 취소로 되돌릴 수 있어요.</li>
           <li>마우스 휠로 확대·축소하고, 터치 화면에서는 두 손가락으로 확대·축소하거나 화면을 옮깁니다.</li>
-          <li>한 칸은 1 m예요. 도로·트러스 부재·아치 리브는 최대 7칸, 도로 경사는 최대 45°예요.</li>
+          <li>한 칸은 1 m예요. 도로·트러스 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
           <li>통행 대상마다 중량을 하나의 수직 집중하중으로 옮겨 가며 계산해요. 갈림길에서는 도로 구간이 가장 적은 경로를 이용하고, 동률이면 먼저 설치한 구간을 따라가요.</li>
           <li>점수는 교육용 단순화 모델이에요. 실제 교량의 공식 평가 기준과는 차이가 있어요. 예산을 넘어도 통행 실험과 승인을 받을 수 있어요.</li>
           <li>교육용 준정적 실험이에요. 자중·충격·진동·피로와 파손 후 붕괴는 계산하지 않아요. 끊어짐과 좌굴은 기준을 넘은 부재의 원인 표시예요. 도로 수직 변형의 게임 기준은 <span id="limit-mm"></span> mm예요.</li>

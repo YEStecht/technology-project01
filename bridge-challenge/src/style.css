@@ -374,3 +374,6 @@ button:focus-visible,
 .tool-button:disabled { filter: grayscale(1); }
 .tool-button[data-access="locked"] { position: relative; }
 .tool-button[data-access="locked"]::after { content: "🔒"; position: absolute; right: 1px; top: 0; }
+
+.arch-handle { fill: white; stroke: #80552c; stroke-width: 3; }
+.help-rib-icon { width: 1.6em; height: 1.6em; vertical-align: middle; margin-right: .35em; }

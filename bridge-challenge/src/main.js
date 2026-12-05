@@ -1,6 +1,7 @@
+import { curvePoints } from "./arch-curve.js";
 import "./style.css";
 import {
-  addDesignMember, addPier, createEditHistory,
+  addArch, addDesignMember, addPier, createEditHistory,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
@@ -36,6 +37,7 @@ let design;
 let tool = "road";
 let selected = null;
 let drag = null;
+let archDraft = null;
 let view = BUILD_VIEW;
 let allowFirstRoad = true;
 const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
@@ -250,7 +252,7 @@ function renderStructure() {
   }));
   $("#road-count").textContent = roadCount;
   const ribs = design.members.filter(m => m.type === "rib").length;
-  $("#rib-count").textContent = ribs;
+  $("#rib-count").textContent = new Set(design.members.filter(m=>m.type==="rib").map(m=>m.archId ?? m.id)).size;
   $("#member-count").textContent = design.members.length - roadCount - ribs;
   $("#pier-count").textContent = design.piers.length;
   $("#total-length").textContent = number(totalLength(design) / GRID_SIZE);
@@ -319,6 +321,7 @@ function edit(perform, label) {
   });
   if (result.ok) updateDesign(result.design, label);
   else guide(result.message, true);
+  return result.ok;
 }
 
 function showView(next) {
@@ -343,17 +346,88 @@ function renderSnap(snap) {
   previewLayer.replaceChildren(...(snap?.target ? [circle(snap.point, 12, snap.target === "node" ? "snap-marker attached" : "snap-marker")] : []));
 }
 
+function archSnap(pointer) {
+  return editorSnap({nodes:design.nodes,members:[]}, worldPoint(pointer), 0, undefined,
+    nodeMagnetRadius(svg.getScreenCTM(),pointer.type),drag?.magnetId);
+}
+
+function archPreview(candidate) {
+  const first = archDraft?.start, end = archDraft?.end;
+  const shapes = [];
+  if (end) {
+    const points = curvePoints(first,end,archDraft.y);
+    shapes.push(svgElement("polyline",{points:points.map(p=>[p.x,p.y].join(",")).join(" "),class:"preview rib"}));
+    shapes.push(circle({x:(first.x+end.x)/2,y:archDraft.y},11,"arch-handle"));
+  } else if (first && candidate) shapes.push(line(first,candidate,"preview rib"));
+  for (const p of [first,end,end ? null : candidate]) if (p) shapes.push(circle(p,9,"snap-marker attached"));
+  previewLayer.replaceChildren(...shapes);
+  $("#arch-actions").hidden = !first;
+  $("#confirm-arch").disabled = !end;
+}
+
+function clearArch() {
+  archDraft = null;
+  $("#arch-actions").hidden = true;
+  cancelDrag();
+}
+
+function moveArch(pointer) {
+  if (!archDraft?.end) {
+    drag.snap = archSnap(pointer).point;
+    drag.magnetId = drag.snap.id;
+    archPreview(drag.snap);
+  } else if (drag.adjust) {
+    archDraft.y = Math.max(40,Math.min(500,worldPoint(pointer).y + drag.offsetY));
+    archPreview();
+  }
+}
+
+function finishArch(pointer) {
+  moveArch(pointer);
+  if (!archDraft) {
+    archDraft = {start:drag.snap};
+    guide("끝점을 누르세요.");
+  } else if (!archDraft.end) {
+    if (Math.abs(archDraft.start.x-drag.snap.x)<1) guide("시작점과 가로 위치가 다른 끝점을 누르세요.",true);
+    else {
+      archDraft.end = drag.snap;
+      archDraft.y = Math.max(40,(archDraft.start.y+drag.snap.y)/2-Math.abs(archDraft.start.x-drag.snap.x)/4);
+      guide("가운데 점을 위아래로 끌고 아치 설치를 누르세요.");
+    }
+  }
+  drag = null;
+  archPreview();
+}
+
+$("#cancel-arch").onclick = () => { pointers.reset(); guide("시작점을 누르세요."); };
+$("#confirm-arch").onclick = () => {
+  if (!archDraft?.end || pointers.active || experiment || tool !== "rib" || !canUse(tool)) return;
+  const {start,end,y} = archDraft;
+  if (edit(d=>addArch(d,start,end,y),"아치를 설치했어요. 다음 시작점을 누르세요.")) clearArch();
+};
+
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
   if (!experiment && !canUse(tool)) return;
   drag = { tool: experiment ? "pan" : tool, from: pointer, previous: pointer };
   if (drag.tool === "pan") return;
+  if (drag.tool === "rib") {
+    if (archDraft?.end) {
+      const h={x:(archDraft.start.x+archDraft.end.x)/2,y:archDraft.y};
+      drag.adjust = memberLength(h,point) <= Math.max(12,pickRadius(pointer));
+      drag.offsetY = h.y-point.y;
+    }
+    moveArch(pointer);
+    return;
+  }
   if (tool === "erase" || pointer.warning) {
     drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
     if (tool === "erase") drag.tap = eraserTap(pointer, drag.target);
     if (drag.target?.kind === "member") {
       const segment = memberSegments(design).find(({ member }) => member.id === drag.target.id);
-      previewLayer.replaceChildren(line(segment.a, segment.b, "selection-outline"));
+      const group = segment.member.archId;
+      const targets = group ? memberSegments(design).filter(s=>s.member.archId===group) : [segment];
+      previewLayer.replaceChildren(...targets.map(s=>line(s.a,s.b,"selection-outline")));
     } else if (drag.target?.kind === "pier") {
       const pier = design.piers.find(({ id }) => id === drag.target.id);
       previewLayer.replaceChildren(pierArt(nodeById(pier.topNodeId), pier.ground, "pier is-selected"));
@@ -382,6 +456,7 @@ function dragPoint(pointer) {
 }
 
 function previewDrag(pointer) {
+  if (drag.tool === "rib") return moveArch(pointer);
   if (drag.tool === "pan") {
     showView(moveView(view, worldPoint(drag.previous), worldPoint(pointer)));
     drag.previous = pointer;
@@ -441,6 +516,7 @@ function cancelDrag() {
 function finishDrag(pointer) {
   const action = drag;
   if (!action) return;
+  if (action.tool === "rib") return finishArch(pointer);
   const moved = memberLength(action.from, pointer) >= 4;
   if (action.tool === "pan") {
     previewDrag(pointer);
@@ -456,7 +532,9 @@ function finishDrag(pointer) {
   }
   if (action.tap) {
     const hit = hitDesign(design, worldPoint(pointer), pickRadius(pointer));
-    const target = action.tap.released(pointer, hit);
+    const group = action.target?.kind === "member" && design.members.find(m=>m.id===action.target.id)?.archId;
+    const sameArch = group && hit?.kind === "member" && design.members.some(m=>m.id===hit.id && m.archId===group);
+    const target = action.tap.released(pointer, sameArch ? action.target : hit);
     cancelDrag();
     if (target) erase(target);
     return;
@@ -489,7 +567,7 @@ const pointers = createPointerInteraction({
   begin: beginDrag,
   update: previewDrag,
   finish: finishDrag,
-  cancel: cancelDrag,
+  cancel() { clearArch(); if (tool === "rib" && !experiment) guide("시작점을 누르세요."); },
   navigate(before, after) {
     const previous = pinchGeometry(before);
     const next = pinchGeometry(after);
@@ -514,11 +592,12 @@ svg.addEventListener("pointermove", (event) => {
   if (pointers.active) pointers.move(pointer);
   else if (!experiment && pointer.type === "mouse" && ["road", "truss", "rib", "pier"].includes(tool)) {
     const start = tool === "road" && suggestedRoadStart();
-    if (start) previewMember(start, snapPoint(pointer), tool);
+    if (tool === "rib") archPreview(archSnap(pointer).point);
+    else if (start) previewMember(start, snapPoint(pointer), tool);
     else renderSnap(snapPoint(pointer));
   }
 });
-svg.addEventListener("pointerleave", () => { if (!pointers.active) cancelDrag(); });
+svg.addEventListener("pointerleave", () => { if (!pointers.active) { if (archDraft) archPreview(); else cancelDrag(); } });
 svg.addEventListener("pointerup", (event) => pointers.end(readPointer(event)));
 svg.addEventListener("pointercancel", (event) => pointers.end(readPointer(event), true));
 svg.addEventListener("lostpointercapture", (event) => pointers.end(readPointer(event), true));
@@ -530,7 +609,7 @@ svg.addEventListener("wheel", (event) => {
   const size = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
   const at = worldPoint(clientPoint(event));
   showView(moveView(view, at, at, Math.exp(-event.deltaY * size / 450)));
-  cancelDrag();
+  if (archDraft) archPreview(); else cancelDrag();
 }, { passive: false });
 
 function canUse(id) {
@@ -558,6 +637,13 @@ function showItem(name) {
   $("#inventory-description").textContent = canUse(name) ? TOOLS[name].role : toolState(name, progress.toolOrder, mission) === "restricted" ? "이 미션에서는 사용할 수 없어요." : `미션 ${TOOLS[name].order}에서 열려요.`;
 }
 
+function ribIcon() {
+  const icon = document.querySelector('[data-tool="rib"] svg').cloneNode(true);
+  icon.setAttribute("class","help-rib-icon");
+  return icon;
+}
+$("#arch-help").prepend(ribIcon());
+
 function showTools() {
   const ids = availableTools(progress.toolOrder).filter(id => TOOLS[id].order > 0);
   const entries = ids => ids.map(id => {
@@ -565,6 +651,7 @@ function showTools() {
     const li = listItem("");
     const term = document.createElement("strong");
     term.textContent = name;
+    if (id === "rib") li.append(ribIcon());
     li.append(term, ` · ${role} ${use}`);
     return li;
   });
@@ -710,6 +797,7 @@ svg.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && archDraft) { pointers.reset(); return; }
   if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
     event.preventDefault();

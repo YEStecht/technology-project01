@@ -1,3 +1,4 @@
+import { curveLength, curvePoints } from "./arch-curve.js";
 import { GEOMETRY_EPSILON, interiorPosition, memberLength, segmentIntersection } from "./bridge-geometry.js";
 
 export { memberLength };
@@ -103,7 +104,8 @@ export function addMember(design, start, end) {
 
 export function removeMember(design, memberId) {
   const next = structuredClone(design);
-  next.members = next.members.filter(({ id }) => id !== memberId);
+  const group = next.members.find(m => m.id === memberId)?.archId;
+  next.members = next.members.filter(m => group ? m.archId !== group : m.id !== memberId);
   pruneNodes(next);
   return next;
 }
@@ -288,6 +290,29 @@ export function addDesignMember(design, start, end, options = {}) {
     unsupportedLength: length,
   });
   return connectIntersections(draft, allocateNodeId);
+}
+
+export function addArch(design, start, end, middleY, refinement = 1) {
+  const points = curvePoints(start,end,middleY,refinement);
+  if (!points.length || Math.abs(middleY-(start.y+end.y)/2) < GEOMETRY_EPSILON)
+    return failure("arch_shape", "양끝을 가로로 벌리고 가운데 점을 위아래로 움직이세요.");
+  if (points.some((p,i) => i && memberLength(points[i-1],p) > MAX_MEMBER_LENGTH)) return failure("length_limit","아치 구간이 너무 길어요.");
+  const length = curveLength(start,end,middleY);
+  const chordSum = points.slice(1).reduce((sum,p,i) => sum+memberLength(points[i],p),0);
+  const draft = structuredClone(design);
+  const archId = idGenerator("A", draft.members.map(m=>m.archId))();
+  const allocateNode = idGenerator("N",draft.nodes.map(n=>n.id));
+  const allocateMember = memberIds(draft.members);
+  let from = nodeAt(draft,points[0],allocateNode);
+  for (const p of points.slice(1)) {
+    const to = nodeAt(draft,p,allocateNode);
+    const id = allocateMember();
+    // Analytical subdivisions alone provide no lateral bracing.
+    draft.members.push({id,type:"rib",archId,startNodeId:from.id,endNodeId:to.id,
+      sourceMemberId:id,unsupportedLength:length,curveLengthFactor:length/chordSum});
+    from = to;
+  }
+  return connectIntersections(draft,allocateNode);
 }
 
 function pierGeometry(top, groundY) {

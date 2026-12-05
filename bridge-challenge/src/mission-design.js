@@ -29,7 +29,7 @@ export function groundAt(mission, x) {
 export function designCost(design, mission) {
   let cost = 0;
   for (const { member, a, b } of memberSegments(design)) {
-    cost += (PRICES[memberType(member)] * memberLength(a, b)) / GRID_SIZE;
+    cost += (PRICES[memberType(member)] * memberLength(a, b) * (member.archId ? member.curveLengthFactor ?? 1 : 1)) / GRID_SIZE;
   }
   for (const pier of design.piers) {
     const top = design.nodes.find((n) => n.id === pier.topNodeId);
