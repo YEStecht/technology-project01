@@ -5,9 +5,9 @@ import { initialDesign, groundAt } from "../src/mission-design.js";
 // Distances are grid cells from the left bank. Each fixture is independent of the UI bundle.
 export const CASES = [
   [{}, { crest: true }],
-  [{}, { piers: [5] }],
-  [{ piers: [2] }, { panels: 4 }],
-  [{}, { panels: 4 }],
+  [{ piers: [5] }, { piers: [3, 7] }],
+  [{ centerPost: 2 }, { panels: 4 }],
+  [{ centerPost: -2 }, { panels: 4 }],
   [{ piers: [3, 11] }, { panels: 2 }],
   [{ piers: [2, 4, 6, 8, 10, 12] }, { piers: [2, 4, 6, 9, 11, 12], panels: 2 }],
   [{ piers: [4, 9, 14] }, { piers: [4, 9, 14], panels: 3 }],
@@ -16,7 +16,7 @@ export const CASES = [
     { piers: [4, 14], panels: 3 },
   ],
 ];
-export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = false }) {
+export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = false, centerPost = 0, sideTriangle = false }) {
   let design = initialDesign(m);
   const deck = (i) => ({
     x: m.supports[0].x + i * GRID_SIZE,
@@ -39,6 +39,18 @@ export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = fal
   const ordered = [...joints].sort((a, b) => a - b);
   ordered.slice(1).forEach((i, k) => link(deck(ordered[k]), deck(i), "road"));
   for (const i of piers) take(addPier(design, deck(i), { groundY: groundAt(m, deck(i).x), snap: false }));
+  if (centerPost) {
+    const center = deck(m.spanM / 2);
+    const tip = { x: center.x, y: center.y - centerPost * GRID_SIZE };
+    link(deck(0), tip, "truss");
+    link(tip, deck(m.spanM), "truss");
+    link(tip, center, "truss");
+  }
+  if (sideTriangle) {
+    const tip = { x: deck(3).x, y: deck(3).y - GRID_SIZE };
+    link(deck(0), tip, "truss");
+    link(tip, deck(6), "truss");
+  }
   if (panels) {
     let previous;
     for (let i = 0; i < m.spanM; i += panels) {

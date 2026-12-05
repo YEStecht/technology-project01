@@ -27,7 +27,8 @@ const progress = createProgress(localProgressRepository({
   getItem: key => window.localStorage.getItem(key),
   setItem: (key, value) => window.localStorage.setItem(key, value),
 }));
-let mission = MISSIONS.find(m => !progress.approved(m.id)) ?? MISSIONS[0];
+let mission = MISSIONS.find(m => progress.canEnter(m.id) && !progress.approved(m.id))
+  ?? MISSIONS.findLast(m => progress.canEnter(m.id));
 let history;
 let freeCounts = { ...DEFAULT_TRAFFIC };
 const alreadySnapped = { snap: false };
@@ -44,7 +45,6 @@ const inventory = trafficInventory($("#traffic-items"), $("#traffic-count"), () 
   invalidateAnalysis();
   render();
 });
-$("#limit-mm").textContent = EXPERIMENT.verticalLimitM * 1000;
 $("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
 const suggestedRoadStart = () => firstRoadStart(design, allowFirstRoad);
 let analysisResult = null;
@@ -134,6 +134,10 @@ function renderAnalysis() {
   $("#result-summary").textContent = completed && record
     ? `${status} 최대 위험도 ${number(record.maxRisk * 100)}% · 최대 수직 변형 ${number(record.maxDeflection * 1000, 2)} mm`
     : status;
+  if (completed && Number.isFinite(record?.peakToolForceN)) {
+    const label = mission.approval.loadTool === "pier" ? "최대 교각 반력" : "최대 트러스 축력 크기";
+    $("#result-summary").textContent += ` · ${label} ${number(record.peakToolForceN / 1000, 2)} kN`;
+  }
   $("#failure-reasons").replaceChildren();
   if (failed && record?.frame.active.length) {
     const sites = record.frame.active.map(v => `${trafficNames.get(v.type)} ${number(v.distance, 2)} m (${v.memberId})`);
@@ -697,12 +701,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 function enter(id) {
-  if (!progress.unlocked(id)) return;
+  if (!progress.canEnter(id)) return;
   leaveExperiment();
   pointers.reset();
   cancelDrag();
   if (!mission) freeCounts = { ...inventory.counts };
   mission = missionById(id);
+  $("#limit-mm").textContent = number((mission?.approval.verticalLimitM ?? EXPERIMENT.verticalLimitM) * 1000, 3);
   inventory.setCounts(mission?.traffic ?? freeCounts);
   history = createEditHistory(initialDesign(mission));
   design = history.design;

@@ -84,6 +84,7 @@ export function createProgress(repository) {
   }
   return {
     unlocked,
+    canEnter: (id) => unlocked(id) && !MISSIONS.find(m => m.id === id)?.inDevelopment,
     approved: (id) => approved.has(id),
     best: (id) => records.get(id)?.get(MISSIONS.find((m) => m.id === id)?.version),
     previous: (id) =>
@@ -105,7 +106,7 @@ export function createProgress(repository) {
     approve(score) {
       restore();
       const m = MISSIONS.find((m) => m.id === score?.missionId);
-      if (!m || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
+      if (!m || m.inDevelopment || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
       const first = !approved.has(m.id);
       approved.add(m.id);
       keep(m, score);

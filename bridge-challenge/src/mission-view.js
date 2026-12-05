@@ -10,8 +10,9 @@ export function showChoices(progress, id) {
   for (const m of MISSIONS) {
     const best = progress.best(m.id);
     const state = best ? ` · 최고 ${best.total}점` : progress.approved(m.id) ? " · 이전 승인" : progress.unlocked(m.id) ? "" : " · 잠김";
-    const option = new Option(`${m.order}. ${m.title}${state}`, m.id);
-    option.disabled = !progress.unlocked(m.id);
+    const title = m.inDevelopment ? `${m.inDevelopment} · 개발 중` : m.title;
+    const option = new Option(`${m.order}. ${title}${state}`, m.id);
+    option.disabled = !progress.canEnter(m.id);
     select.add(option);
   }
   for (const [key, title, locked] of [
@@ -47,6 +48,11 @@ export function showBrief(m, progress) {
         ? "초록색 지면에 교각 받침 전체를 놓으세요."
         : "이 지형에는 교각을 설치할 수 없어요.")
     : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
+  if (m?.approval.loadTool) {
+    const { loadTool, minForceN, verticalLimitM } = m.approval;
+    const force = loadTool === "pier" ? "교각 한 곳이 받치는 힘" : "트러스 부재 한 개가 당겨지거나 눌리는 힘";
+    $("#mission-advice").textContent += ` 의뢰 기준은 최대 처짐 ${(verticalLimitM * 1000).toLocaleString("ko-KR")} mm 이내, 통행 중 ${force} ${minForceN / 1000} kN 이상이에요.`;
+  }
   const past = m ? progress.previous(m.id) : [];
   $("#previous-scores").hidden = !past.length;
   $("#previous-scores").textContent = past.map(s => `이전 평가 최고 ${s.total}점 (${s.version})`).join(" · ");
@@ -102,6 +108,8 @@ export function showScore(score, first, m) {
       (first ? ` · 설계의 비밀 · ${m.knowledge}` : "")
     : "";
   $("#next-mission").hidden = !score;
-  if (score)
-    $("#next-mission").textContent = m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션 시작";
+  const upcoming = m && MISSIONS[m.order]?.inDevelopment;
+  $("#next-mission").disabled = Boolean(upcoming);
+  if (score) $("#next-mission").textContent = upcoming ? `다음 미션 · ${upcoming} 개발 중`
+    : m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션 시작";
 }

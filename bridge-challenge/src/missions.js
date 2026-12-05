@@ -9,7 +9,7 @@ const chapterRules = {
   structuralLimit: 1,
   clearTerrain: true,
 };
-function mission({ banks, bedY, riverbed, pierZones = [], clearances = [], ...data }) {
+function mission({ approval, banks, bedY, riverbed, pierZones = [], clearances = [], ...data }) {
   const [left, right] = banks;
   const deck = 320;
   const supports = SUPPORTS.map((node, index) => ({ ...node, x: index ? right : left, y: deck }));
@@ -31,7 +31,7 @@ function mission({ banks, bedY, riverbed, pierZones = [], clearances = [], ...da
     supports,
     spanM: (right - left) / GRID_SIZE,
     terrain: { ground, pierZones, clearances, waterY: bedY - 22 },
-    approval: { ...chapterRules },
+    approval: { ...chapterRules, ...approval },
   };
 }
 export const MISSIONS = [
@@ -53,24 +53,25 @@ export const MISSIONS = [
   }),
   mission({
     order: 2,
-    version: "ch1-v2",
+    version: "ch1-v3",
     title: "자전거가 오는 길",
     difficulty: 1,
     banks: [280, 680],
     bedY: 420,
     pierZones: [[320, 640]],
     traffic: { walker: 1, bicycle: 1 },
-    budget: 170,
-    evaluation: { marginTarget: 0.95, deflectionTargetM: 0.0001 },
+    budget: 200,
+    approval: { verticalLimitM: 0.00012, loadTool: "pier", minForceN: 200 },
+    evaluation: { marginTarget: 0.995, deflectionTargetM: 0.00005 },
     background: "얕은 강을 건너는 자전거 길을 열어요.",
-    request: "보행자와 자전거가 모두 건널 길을 만드세요.",
+    request: "교각이 통행 하중을 나누어 받게 해 보행자와 자전거가 건널 길을 만드세요.",
     tools: ["도로", "교각"],
     hint: "교각 위치를 바꿔 보면 같은 편성에서 최대 처짐이 어떻게 달라질까요?",
     knowledge: "교각은 지지점 사이의 거리를 줄여 거더의 처짐을 줄일 수 있어요.",
   }),
   mission({
     order: 3,
-    version: "ch1-v2",
+    version: "ch1-v3",
     title: "삼각형을 세워라",
     difficulty: 2,
     banks: [240, 720],
@@ -80,17 +81,18 @@ export const MISSIONS = [
       [606, 674],
     ],
     traffic: { bicycle: 3 },
-    budget: 245,
-    evaluation: { marginTarget: 0.95, deflectionTargetM: 0.00012 },
+    budget: 250,
+    approval: { verticalLimitM: 0.00085, loadTool: "truss", minForceN: 200 },
+    evaluation: { marginTarget: 0.98, deflectionTargetM: 0.00022 },
     background: "자전거 길 아래에서 기초를 놓을 자리는 양쪽에만 있어요.",
-    request: "자전거 세 대가 이어서 지날 다리를 설계하세요.",
+    request: "트러스 부재로 하중을 나누어 자전거 세 대가 이어서 건너게 하세요.",
     tools: ["도로", "트러스 부재"],
     hint: "네모난 틀에 대각재를 넣어 삼각형을 만들면 모양이 어떻게 달라질까요?",
     knowledge: "세 변의 길이가 정해진 삼각형은 모양을 유지해요. 연결된 부재가 힘을 나누어 받아요.",
   }),
   mission({
     order: 4,
-    version: "ch1-v2",
+    version: "ch1-v3",
     title: "힘의 방향을 찾아라",
     difficulty: 2,
     banks: [240, 720],
@@ -102,16 +104,18 @@ export const MISSIONS = [
       [680, 500],
     ],
     traffic: { car: 2 },
-    budget: 320,
-    evaluation: { marginTarget: 0.75, deflectionTargetM: 0.0015 },
+    budget: 275,
+    approval: { verticalLimitM: 0.005, loadTool: "truss", minForceN: 3000 },
+    evaluation: { marginTarget: 0.8, deflectionTargetM: 0.0025 },
     background: "왼쪽에는 바위턱이 있고 오른쪽은 깊은 골짜기예요.",
-    request: "중간 교각 없이 승용차 두 대의 길을 이으세요.",
+    request: "트러스 부재로 승용차 두 대의 하중을 전달하고 골짜기 위 도로의 처짐을 줄이세요.",
     tools: ["도로", "트러스 부재"],
     hint: "최대 위험 순간을 열고 대각재를 눌러 보세요. 차의 위치에 따라 어느 부재가 당겨지거나 눌릴까요?",
     knowledge: "인장은 잡아당기는 힘, 압축은 누르는 힘이에요. 긴 부재는 압축을 받으면 옆으로 휠 수 있어요.",
   }),
   mission({
     order: 5,
+    inDevelopment: "아치 리브",
     title: "배가 지나가는 강",
     difficulty: 3,
     banks: [200, 760],
@@ -145,6 +149,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 6,
+    inDevelopment: "타이드 아치의 타이",
     title: "도시의 물류를 책임져라!",
     difficulty: 3,
     banks: [200, 760],
@@ -167,6 +172,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 7,
+    inDevelopment: "주탑과 인장 전용 케이블",
     title: "넓은 강을 연결하라!",
     difficulty: 4,
     banks: [120, 840],

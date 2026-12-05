@@ -43,6 +43,14 @@ const HINTS = {
     cause: "도로의 수직 변형이 실험 기준을 넘었어요.",
     hint: "도로가 크게 움직인 구간의 지지점 간격과 보강 부재를 살펴보세요.",
   },
+  pier_load: {
+    cause: "교각이 통행 하중을 충분히 받지 못했어요.",
+    hint: "교각 상단이 통행로에 연결됐는지 확인하고 긴 경간을 나누어 보세요.",
+  },
+  truss_load: {
+    cause: "트러스 부재에 전달된 인장력과 압축력이 작아요.",
+    hint: "처지는 구간의 절점에서 받침 쪽으로 힘이 이어지도록 부재를 연결해 보세요.",
+  },
   load_point: {
     cause: "하중을 적용할 중앙 절점을 찾지 못했어요.",
     hint: "하중은 절점에 작용해야 해요. 교량 중앙 부근에 적절한 절점이 있는지 확인해 보세요.",
@@ -53,7 +61,7 @@ const HINTS = {
   },
 };
 
-const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "deflection", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "deflection", "pier_load", "truss_load", "tension_strength", "compression_strength", "load_point", "numeric_error"];
 const NEUTRAL = {
   cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
   hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",

@@ -5,7 +5,8 @@ import { createProgress } from "./mission-progress.js";
 import { availableTools, TOOLS } from "./construction-tools.js";
 import { startSession } from "./mission-experiment.js";
 import { eraserTap, createPointerInteraction } from "./editor-pointers.js";
-import { buildFixture } from "../test-support/mission-designs.js";
+import { addDesignMember, addPier } from "./bridge-model.js";
+import { buildFixture, CASES } from "../test-support/mission-designs.js";
 
 function score(m, version = m.version, economy = 100) {
   return {
@@ -82,17 +83,19 @@ test("partial v1 progress survives a new tool acknowledgement and retries", () =
 
 test("worker checks the unlocked tools independently and accepts them on a later replay", () => {
   const mission = MISSIONS[1];
-  const d = buildFixture(mission, { panels: 2 });
+  const d = buildFixture(mission, { panels: 2, piers: [5] });
   assert.equal(startSession(d, mission.id, {}, 2).error.failureDetails[0].code, "tool_locked");
   assert.ok(startSession(d, mission.id, {}, 3).advance(Infinity).score);
   const pier = buildFixture(mission, { piers: [5] });
   assert.equal(startSession(pier, mission.id, {}, 1).error.failureDetails[0].code, "tool_locked");
 });
-test("each early mission can be approved on its first run with a road-only design", () => {
+test("only the introductory mission accepts a road-only design under its assigned traffic", () => {
   const schedules = [{ walker: 1 }, { walker: 1, bicycle: 1 }, { bicycle: 3 }, { car: 2 }];
   MISSIONS.slice(0, 4).forEach((m, i) => {
     assert.deepEqual(m.traffic, schedules[i]);
-    assert.ok(startSession(buildFixture(m, {}), m.id).advance(Infinity).score);
+    const r = startSession(buildFixture(m, {}), m.id, { walker: 1 }).advance(Infinity);
+    assert.equal(Boolean(r.score), i === 0);
+    if (i > 0) assert.ok(r.frame.result.failureDetails.some((f) => f.code === "deflection"));
   });
 });
 
@@ -135,4 +138,82 @@ test("cancel and two-finger navigation never commit an erase; a new tap commits 
   p.end(touch());
   p.end(touch());
   assert.equal(edits, 1);
+});
+
+test("pier location and truss depth change approval under identical moving loads", () => {
+  const poor = [{ piers: [2] }, { sideTriangle: true }, { centerPost: 1 }];
+  for (const [i, m] of MISSIONS.slice(1, 4).entries()) {
+    const run = (options) => startSession(buildFixture(m, options), m.id).advance(Infinity);
+    const failed = run(poor[i]);
+    assert.equal(failed.score, undefined);
+    assert.ok(failed.maxDeflection > m.approval.verticalLimitM);
+    for (const options of CASES[m.order - 1]) {
+      const passed = run(options);
+      assert.ok(passed.score.peakToolForceN >= m.approval.minForceN);
+      assert.ok(passed.maxDeflection <= m.approval.verticalLimitM);
+    }
+  }
+});
+
+test("a restrained pier with only a horizontal link has zero vertical reaction even under a stiff road", () => {
+  const m = MISSIONS[1];
+  const d = buildFixture(m, { centerPost: -2 });
+  const tip = { x: 480, y: 400 },
+    top = { x: 400, y: 400 };
+  const link = addDesignMember(d, tip, top, { type: "truss", snap: false });
+  const pier = addPier(link.design, top, { groundY: 420, snap: false });
+  const r = startSession(pier.design, m.id, {}, 3).advance(Infinity);
+  assert.ok(r.peakToolForceN < 1e-8 && r.maxDeflection < m.approval.verticalLimitM);
+  assert.equal(r.frame.result.failureDetails[0].code, "pier_load");
+  assert.equal(r.score, undefined);
+});
+
+test("piers and a stable but unloaded triangle cannot satisfy the truss commission", () => {
+  const m = MISSIONS[2];
+  for (const sideTriangle of [false, true]) {
+    const d = buildFixture(m, { piers: [2, 10], sideTriangle });
+    const r = startSession(d, m.id).advance(Infinity);
+    assert.ok(r.maxDeflection < m.approval.verticalLimitM && r.peakToolForceN < 1e-8);
+    assert.equal(r.frame.result.failureDetails[0].code, "truss_load");
+    assert.equal(r.score, undefined);
+  }
+});
+
+test("v2 scores remain separate after v3 retries and developing missions preserve past unlocks", () => {
+  const old = MISSIONS.map((m) => score(m, m.order <= 4 ? "ch1-v2" : "ch1-v1", 280));
+  const repo = memory({ schema: 2, approved: MISSIONS.map((m) => m.id), records: old, seenTools: ["truss"] });
+  let p = createProgress(repo);
+  for (const m of MISSIONS.slice(4, 7)) {
+    assert.ok(p.approved(m.id) && p.unlocked(m.id) && !p.canEnter(m.id));
+    assert.equal(startSession(buildFixture(m, {}), m.id).error.failureDetails[0].code, "in_development");
+    assert.equal(p.approve(score(m)), false);
+  }
+  for (const m of MISSIONS.slice(1, 4)) {
+    assert.equal(p.best(m.id), undefined);
+    p.approve(score(m));
+    p = createProgress(repo);
+    assert.deepEqual(p.best(m.id), score(m));
+    assert.deepEqual(p.previous(m.id), [old[m.order - 1]]);
+  }
+  assert.ok(p.canEnter(FREE) && p.canEnter(MISSIONS[7].id) && p.seen("truss"));
+});
+
+test("introductory deck accepts two profiles but a single dangling bar is unstable on replay", () => {
+  const m = MISSIONS[0],
+    d = buildFixture(m, {});
+  const loose = addDesignMember(d, m.supports[0], { x: 480, y: 240 }, { type: "truss", snap: false });
+  assert.equal(startSession(loose.design, m.id, {}, 3).error.analysisStatus, "unstable");
+});
+
+test("the valley alternatives expose signed tension and compression under passing traffic", () => {
+  const m = MISSIONS[3];
+  for (const options of CASES[3]) {
+    const design = buildFixture(m, options);
+    const trusses = new Set(
+      design.members.filter((member) => member.type === "truss").map((member) => member.id)
+    );
+    const r = startSession(design, m.id).advance(Infinity);
+    const forces = r.worst.result.memberForces.filter((f) => trusses.has(f.memberId));
+    assert.ok(forces.some((f) => f.force > 1) && forces.some((f) => f.force < -1));
+  }
 });

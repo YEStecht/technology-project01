@@ -10,7 +10,7 @@ import {
   terrainProblem,
   touchesZone,
 } from "./mission-design.js";
-import { evaluateMission, startSession } from "./mission-experiment.js";
+import { evaluateMission, runMission, startSession } from "./mission-experiment.js";
 import { createProgress, localProgressRepository } from "./mission-progress.js";
 import { MAX_COUNT, TRAFFIC } from "./traffic.js";
 import { playTraffic } from "./traffic-controls.js";
@@ -19,7 +19,8 @@ import { buildFixture, CASES } from "../test-support/mission-designs.js";
 const [village, tourism, budget, valley, shipping] = MISSIONS;
 const point = (x, y) => ({ x, y });
 const run = (m, design, counts) => {
-  const session = startSession(design, m.id, counts);
+  // Preserve mechanics coverage for the archived v1 sites behind the curriculum gate.
+  const session = m.inDevelopment ? runMission(design, m) : startSession(design, m.id, counts);
   return session.error ? { error: session.error } : session.advance(Infinity);
 };
 test("chapter catalogue includes ordered, grid-aligned sites, valid schedules and lesson criteria", () => {
@@ -155,13 +156,16 @@ test("over-budget approval, capped and monotonic categories and rejection of inc
     record = run(budget, d);
   assert.ok(record.score.cost > budget.budget);
   const assess = (changes, m = budget) => evaluateMission(d, m, { ...record, ...changes });
-  assert.ok(assess({ maxStructuralUse: 0.05 }).score.strength >= record.score.strength);
+  assert.ok(assess({ maxStructuralUse: record.maxStructuralUse / 2 }).score.strength >= record.score.strength);
   assert.equal(assess({ maxStructuralUse: 0 }).score.strength, 400);
   assert.equal(assess({ maxDeflection: 0 }).score.service, 300);
-  assert.ok(assess({ maxDeflection: 0.045 }).score.service < record.score.service);
+  assert.ok(assess({ maxDeflection: budget.approval.verticalLimitM }).score.service < record.score.service);
   assert.ok(assess({}, { ...budget, budget: budget.budget + 30 }).score.economy > record.score.economy);
   for (const patch of [
     { maxDeflection: NaN },
+    { peakToolForceN: NaN },
+    { peakToolForceN: Infinity },
+    { peakToolForceN: budget.approval.minForceN - 0.01 },
     { maxStructuralUse: Infinity },
     { maxStructuralUse: 1.01 },
     { maxDeflection: 0.061 },
@@ -177,9 +181,9 @@ test("over-budget approval, capped and monotonic categories and rejection of inc
   assert.ok(run(budget, unstable).error);
 });
 test("stepped 1x, 2x and instant mission playback produce the same score", () => {
-  const d = buildFixture(shipping, CASES[4][1]);
+  const d = buildFixture(valley, CASES[3][1]);
   const results = [1, 2, Infinity].map((rate) => {
-    const session = startSession(d, shipping.id);
+    const session = startSession(d, valley.id);
     let t = 0,
       state;
     do {
@@ -204,7 +208,15 @@ test("only consecutive approvals unlock missions, best retries survive reload, l
     assert.ok(progress.unlocked(m.id));
     assert.equal(progress.unlocked(MISSIONS[i + 1]?.id ?? FREE), false);
     const low = { ...scores[i], economy: 0, strength: 0, service: 0, total: 0 };
-    assert.ok(progress.approve(low));
+    if (m.inDevelopment) {
+      assert.equal(progress.canEnter(m.id), false);
+      assert.equal(progress.approve(low), false);
+      // Import a genuine v1 result as if this learner had played the earlier release.
+      const state = repo.load();
+      state.records.push(scores[i]);
+      repo.save(state);
+      progress = createProgress(repo);
+    } else assert.ok(progress.approve(low));
     assert.equal(progress.approve(scores[i]), false);
     progress = createProgress(repo);
     assert.deepEqual(progress.best(m.id), scores[i]);

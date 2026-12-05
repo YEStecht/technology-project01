@@ -103,7 +103,7 @@ function checkDeflection(result, limit) {
 }
 
 export function createExperiment(design, counts = DEFAULT_TRAFFIC, { stepM = EXPERIMENT.stepM,
-  verticalLimitM = EXPERIMENT.verticalLimitM } = {}) {
+  verticalLimitM = EXPERIMENT.verticalLimitM, onSample } = {}) {
   if (![stepM, verticalLimitM].every(n => Number.isFinite(n) && n > 0)) throw new RangeError("실험 설정을 확인해 주세요.");
   const invalid = (code, cause) => ({ error: { passed: false, analysisStatus: "invalid",
     failureDetails: [{ code }], failureReasons: [cause] } });
@@ -129,6 +129,7 @@ export function createExperiment(design, counts = DEFAULT_TRAFFIC, { stepM = EXP
         maxStructuralUse = Math.max(maxStructuralUse, result.maxUtilization ?? 0);
         const deflection = checkDeflection(result, verticalLimitM);
         frame = { time, active, result, arrived: trips.filter(trip => trip.exit <= time + EPS).length };
+        if (result.analysisStatus === "completed") onSample?.(result);
         if (!worst || result.maxUtilization > worst.result.maxUtilization) worst = frame;
         maxDeflection = Math.max(maxDeflection, deflection);
         done = !result.passed || index === times.length;

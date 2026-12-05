@@ -1,7 +1,7 @@
 import { createExperiment, EXPERIMENT } from "./traffic.js";
 import { designCost, terrainProblem } from "./mission-design.js";
 import { FREE, missionById } from "./missions.js";
-import { findRoadPath } from "./bridge-model.js";
+import { findRoadPath, memberType } from "./bridge-model.js";
 
 import { lockedDesignTool, TOOLS } from "./construction-tools.js";
 const invalid = (code, message) => ({
@@ -40,8 +40,17 @@ export function evaluateMission(design, mission, record) {
   }
   if (use > mission.approval.structuralLimit)
     return { error: invalid("strength", "부재가 견딜 수 있는 힘을 넘었어요.") };
-  if (d > EXPERIMENT.verticalLimitM)
+  if (d > (mission.approval.verticalLimitM ?? EXPERIMENT.verticalLimitM))
     return { error: invalid("deflection", "도로가 기준보다 크게 처졌어요.") };
+  const { loadTool, minForceN } = mission.approval;
+  if (loadTool && !(Number.isFinite(record.peakToolForceN) && record.peakToolForceN >= minForceN)) {
+    const code = loadTool === "pier" ? "pier_load" : "truss_load";
+    const message =
+      loadTool === "pier"
+        ? "교각이 통행 하중을 충분히 받지 못했어요."
+        : "트러스 부재가 통행 하중을 충분히 전달하지 못했어요.";
+    return { error: invalid(code, message) };
+  }
   const safetyMargin = 1 - use;
   const { marginTarget, deflectionTargetM } = mission.evaluation;
   const economy = points(300, (0.85 * mission.budget) / cost);
@@ -60,6 +69,7 @@ export function evaluateMission(design, mission, record) {
       safetyMargin,
       maxStructuralUse: use,
       maxDeflectionM: d,
+      ...(loadTool && { peakToolForceN: record.peakToolForceN }),
     },
   };
 }
@@ -69,20 +79,48 @@ export function startSession(design, modeId, freeCounts, toolOrder) {
   if (modeId === FREE) return createExperiment(design, freeCounts);
   const mission = missionById(modeId);
   if (!mission) return { error: invalid("mission_invalid", "미션을 다시 선택해 주세요.") };
+  if (mission.inDevelopment)
+    return { error: invalid("in_development", "이 미션의 건설 도구는 개발 중이에요.") };
+  return runMission(design, mission, toolOrder);
+}
+
+export function runMission(design, mission, toolOrder = mission.order) {
   const problem = terrainProblem(design, mission);
   if (problem) return { error: invalid(problem.code, problem.message) };
   const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order);
   if (locked) return { error: invalid("tool_locked", `${TOOLS[locked].name} 도구가 아직 잠겨 있어요.`) };
-  const run = createExperiment(design, mission.traffic);
+  const { loadTool, verticalLimitM } = mission.approval;
+  const pierTops = design.piers.map((pier) => pier.topNodeId);
+  const trusses = new Set(design.members.filter((m) => memberType(m) === "truss").map((m) => m.id));
+  let peakToolForceN = 0;
+  function trackForce(result) {
+    if (loadTool === "pier") {
+      // Screen y increases downward. Only an upward bearing reaction supports traffic.
+      for (const id of pierTops) peakToolForceN = Math.max(peakToolForceN, -result.reactions[id].y);
+    } else {
+      for (const member of result.memberForces) {
+        if (trusses.has(member.memberId)) peakToolForceN = Math.max(peakToolForceN, Math.abs(member.force));
+      }
+    }
+  }
+  const run = createExperiment(design, mission.traffic, { verticalLimitM, onSample: loadTool && trackForce });
   if (run.error) return run;
   return {
     duration: run.duration,
     total: run.total,
     advance(until) {
       const record = run.advance(until);
+      if (loadTool) record.peakToolForceN = peakToolForceN;
+      if (verticalLimitM && !record.frame?.result.passed && record.maxDeflection > verticalLimitM) {
+        const result = record.frame.result;
+        if (!result.failureReasons.length)
+          result.failureReasons.push(
+            `통행 중 처짐이 의뢰 한도 ${(verticalLimitM * 1000).toLocaleString("ko-KR")} mm를 넘었어요. ${mission.hint}`
+          );
+      }
       if (record.done && record.frame.result.passed) {
         const { score, error } = evaluateMission(design, mission, record);
-        if (error) record.frame = { ...record.frame, result: error };
+        if (error) record.frame = { ...record.frame, result: { ...record.frame.result, ...error } };
         else record.score = score;
       }
       return record;
