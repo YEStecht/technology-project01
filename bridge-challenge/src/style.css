@@ -144,7 +144,7 @@ button:disabled {
 
 #bridge-editor[data-active-tool="pan"] { cursor: grab; }
 #bridge-editor[data-active-tool="pan"]:active { cursor: grabbing; }
-#bridge-editor[data-active-tool="select"] { cursor: pointer; }
+#bridge-editor[data-active-tool="erase"] { cursor: pointer; }
 #bridge-editor[data-active-tool="road"], #bridge-editor[data-active-tool="truss"], #bridge-editor[data-active-tool="pier"] { cursor: crosshair; }
 .grid.is-hidden { visibility: hidden; }
 

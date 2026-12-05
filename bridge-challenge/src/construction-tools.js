@@ -1,0 +1,44 @@
+import { memberType } from "./bridge-model.js";
+
+export const TOOLS = {
+  road: {
+    order: 1,
+    name: "도로 · 상판과 거더",
+    role: "상판은 통행하는 바닥이고, 거더는 그 아래에서 무게를 받치는 보예요.",
+    use: "두 절점 사이를 드래그해 도로를 놓으세요.",
+  },
+  erase: {
+    order: 1,
+    name: "지우개",
+    role: "강조된 구간이나 교각 하나를 지워요.",
+    use: "대상을 한 번 누르세요. 실행 취소로 되돌릴 수 있어요.",
+  },
+  pier: {
+    order: 2,
+    name: "교각",
+    role: "상판 아래에 지지점을 만들어 하중을 땅으로 전달해요.",
+    use: "초록색 지면 위에 상단을 누르고, 상단을 끌어 위치를 바꾸세요.",
+  },
+  truss: {
+    order: 3,
+    name: "트러스 부재",
+    role: "절점 사이에서 당기는 힘(인장)과 미는 힘(압축)을 전달하는 곧은 막대예요.",
+    use: "두 절점 사이를 드래그해 부재를 연결하세요.",
+  },
+  pan: {
+    order: 0,
+    name: "화면 이동·관찰",
+    role: "설계를 옮겨 보거나 한 구간을 살펴봐요.",
+    use: "드래그해 화면을 옮기거나 구간을 눌러 살펴보세요.",
+  },
+};
+
+export function availableTools(order) {
+  return Object.keys(TOOLS).filter((id) => TOOLS[id].order <= order);
+}
+
+export function lockedDesignTool(design, order) {
+  if (design.piers?.length && order < TOOLS.pier.order) return "pier";
+  if (order < TOOLS.truss.order && design.members.some((m) => memberType(m) === "truss")) return "truss";
+  return null;
+}

@@ -3,7 +3,7 @@ import { designCost, terrainProblem } from "./mission-design.js";
 import { FREE, missionById } from "./missions.js";
 import { findRoadPath } from "./bridge-model.js";
 
-export const EVALUATION_VERSION = "ch1-v1";
+import { lockedDesignTool, TOOLS } from "./construction-tools.js";
 const invalid = (code, message) => ({
   passed: false,
   analysisStatus: "invalid",
@@ -51,7 +51,7 @@ export function evaluateMission(design, mission, record) {
     score: {
       mode: "mission",
       missionId: mission.id,
-      version: EVALUATION_VERSION,
+      version: mission.version,
       total: economy + strength + service,
       economy,
       strength,
@@ -65,12 +65,14 @@ export function evaluateMission(design, mission, record) {
 }
 
 // Resolve the fixed schedule inside the worker, independently of the editor's controls.
-export function startSession(design, modeId, freeCounts) {
+export function startSession(design, modeId, freeCounts, toolOrder) {
   if (modeId === FREE) return createExperiment(design, freeCounts);
   const mission = missionById(modeId);
   if (!mission) return { error: invalid("mission_invalid", "미션을 다시 선택해 주세요.") };
   const problem = terrainProblem(design, mission);
   if (problem) return { error: invalid(problem.code, problem.message) };
+  const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order);
+  if (locked) return { error: invalid("tool_locked", `${TOOLS[locked].name} 도구가 아직 잠겨 있어요.`) };
   const run = createExperiment(design, mission.traffic);
   if (run.error) return run;
   return {

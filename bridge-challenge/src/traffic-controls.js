@@ -40,7 +40,7 @@ export function trafficInventory(container, counter, change, initial = DEFAULT_T
 
 // Keep at most one request in flight. A slow device can drop pictures but never
 // a load case. Terminating the worker also cancels an instant-result request.
-export function playTraffic(design, counts, speed, onReady, onFrame, onError, modeId = "free") {
+export function playTraffic(design, counts, speed, onReady, onFrame, onError, modeId = "free", toolOrder) {
   const worker = new Worker(new URL("./traffic-worker.js", import.meta.url), { type: "module" });
   let handle, clock = 0, last, stopped = false;
   function stop() {
@@ -70,6 +70,6 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
     onError({ passed: false, analysisStatus: "error", failureDetails: [],
       failureReasons: ["실험 계산을 완료하지 못했어요."] });
   };
-  worker.postMessage({ design, counts, modeId });
+  worker.postMessage({ design, counts, modeId, toolOrder });
   return stop;
 }

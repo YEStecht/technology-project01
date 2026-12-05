@@ -9,7 +9,7 @@ export function showChoices(progress, id) {
   select.replaceChildren();
   for (const m of MISSIONS) {
     const best = progress.best(m.id);
-    const state = best ? ` · 최고 ${best.total}점` : progress.unlocked(m.id) ? "" : " · 잠김";
+    const state = best ? ` · 최고 ${best.total}점` : progress.approved(m.id) ? " · 이전 승인" : progress.unlocked(m.id) ? "" : " · 잠김";
     const option = new Option(`${m.order}. ${m.title}${state}`, m.id);
     option.disabled = !progress.unlocked(m.id);
     select.add(option);
@@ -24,7 +24,7 @@ export function showChoices(progress, id) {
     select.add(option);
   }
   select.value = id;
-  const complete = MISSIONS.filter((m) => progress.best(m.id)).length;
+  const complete = MISSIONS.filter((m) => progress.approved(m.id)).length;
   $("#mission-progress").textContent =
     `챕터 1 · ${CHAPTER} · 승인 ${complete}/8` +
     (progress.storageError ? " · 이 기기에서 저장할 수 없어요." : "");
@@ -47,8 +47,11 @@ export function showBrief(m, progress) {
         ? "초록색 지면에 교각 받침 전체를 놓으세요."
         : "이 지형에는 교각을 설치할 수 없어요.")
     : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
+  const past = m ? progress.previous(m.id) : [];
+  $("#previous-scores").hidden = !past.length;
+  $("#previous-scores").textContent = past.map(s => `이전 평가 최고 ${s.total}점 (${s.version})`).join(" · ");
   const secret = $("#mission-knowledge");
-  secret.hidden = !m || !progress.best(m.id);
+  secret.hidden = !m || !progress.approved(m.id);
   secret.textContent = secret.hidden ? "" : `설계의 비밀 · ${m.knowledge}`;
   if (!m) {
     $("#landscape").innerHTML = originalLand;

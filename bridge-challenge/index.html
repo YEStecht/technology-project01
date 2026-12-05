@@ -24,11 +24,15 @@
           <select id="mission-select"></select><span id="mission-progress"></span></div>
         <p id="mission-request"></p>
         <details><summary>설계 조건과 기술 힌트</summary>
-          <p id="mission-advice"></p><p id="mission-knowledge" hidden></p>
+          <p id="previous-scores" hidden></p><p id="mission-advice"></p><p id="mission-knowledge" hidden></p>
         </details>
         <div class="budget-strip"><strong id="cost-label"></strong><span id="budget-label"></span>
           <meter id="budget-meter" min="0" max="100" aria-label="권장 예산 사용률"></meter></div>
       </section>
+      <section id="tool-unlock" aria-live="polite" hidden><strong>새로 열린 도구</strong>
+        <ul id="new-tools"></ul><button type="button" id="ack-tools">확인</button>
+      </section>
+      <details><summary>열린 도구 사용법</summary><ul id="tool-library"></ul></details>
       <div class="traffic-toolbar">
         <button id="run-analysis" type="button">▶ 통행 실험</button>
         <label class="speed-label">재생 속도
@@ -97,26 +101,25 @@
               <button class="tool-button item-slot is-selected" data-tool="road" type="button" aria-label="도로" aria-describedby="inventory-description" aria-pressed="true">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#253c55" d="m4 28 24-19 15 7-23 21-16-6z"/><path fill="#49667e" d="m4 27 24-19 15 7-23 18z"/><path stroke="#fff3bc" stroke-width="2.5" stroke-dasharray="5 4" d="m12 29 23-18"/></svg>
               </button>
-              <button class="tool-button item-slot" data-tool="truss" type="button" aria-label="일반 부재" aria-describedby="inventory-description" aria-pressed="false">
+              <button class="tool-button item-slot" data-tool="truss" type="button" aria-label="트러스 부재" aria-describedby="inventory-description" aria-pressed="false">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#205082" d="M7 34 32 9l9 7v5L15 43l-8-4z"/><path fill="#66c0f3" d="M7 33 32 8l9 8-26 24z"/><path stroke="#286aa5" stroke-width="3" d="M13 34 36 13"/><circle cx="14" cy="34" r="2" fill="#d8f2ff"/><circle cx="35" cy="15" r="2" fill="#d8f2ff"/></svg>
               </button>
               <button class="tool-button item-slot" data-tool="pier" type="button" aria-label="교각" aria-describedby="inventory-description" aria-pressed="false">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#7b8b99" d="m14 12 15-5 8 5v27l-15 5-8-5z"/><path fill="#b9c6cd" d="M14 12l8 4v28l-8-5z"/><path fill="#dbe7eb" d="m8 11 22-7 12 6-21 8z"/><path fill="#a2afb9" d="m8 11 13 7 21-8v6l-21 8-13-7z"/></svg>
               </button>
-              <button class="tool-button item-slot" data-tool="select" type="button" aria-label="선택·삭제" aria-describedby="inventory-description" aria-pressed="false">
+              <button class="tool-button item-slot" data-tool="erase" type="button" aria-label="지우개" aria-describedby="inventory-description" aria-pressed="false">
                 <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#904975" d="M8 29 26 9q3-3 6 0l10 9q3 3 0 6L23 43H16l-8-8z"/><path fill="#ec91a7" d="m8 28 18-19q3-3 6 0l10 9q2 2 0 5L24 41h-8l-8-8z"/><path fill="#ffe4dc" d="m8 28 7-7 15 14-6 6h-8l-8-8z"/></svg>
               </button>
             </div>
             <p class="inventory-info"><strong id="inventory-name">도로</strong> <span id="inventory-description">차량이 지나가는 길</span></p>
           </div>
           <div class="tool-group" role="group" aria-label="편집">
-            <button id="delete-member" type="button" disabled>선택 삭제</button>
             <button id="undo-design" type="button" disabled>실행 취소</button>
             <button id="redo-design" type="button" disabled>다시 실행</button>
             <button id="reset-design" type="button" disabled>전체 초기화</button>
           </div>
           <div class="tool-group" role="group" aria-label="화면 보기">
-            <button class="tool-button" data-tool="pan" type="button" aria-pressed="false">화면 이동</button>
+            <button class="tool-button" data-tool="pan" type="button" aria-pressed="false">화면 이동·관찰</button>
             <button id="toggle-grid" type="button" aria-pressed="true">격자 표시</button>
             <button id="zoom-out" type="button">− 축소</button>
             <button id="zoom-in" type="button">＋ 확대</button>
@@ -127,7 +130,7 @@
         <p class="guide" id="design-message" role="status"></p>
         <div class="stats">
           <span>도로 <strong id="road-count">0</strong>구간</span>
-          <span>일반 부재 <strong id="member-count">0</strong>구간</span>
+          <span>트러스 부재 <strong id="member-count">0</strong>구간</span>
           <span>교각 <strong id="pier-count">0</strong>개</span>
           <span>부재 총 길이 <strong id="total-length">0</strong>칸</span>
         </div>
@@ -140,7 +143,7 @@
         <p id="mission-score" hidden></p>
         <button id="next-mission" type="button" hidden>다음 미션</button>
         <ul id="failure-reasons"></ul>
-        <div class="member-info" id="member-info">선택하기 도구로 부재를 누르면 길이와 힘을 확인할 수 있어요.</div>
+        <div class="member-info" id="member-info">화면 이동·관찰 도구로 구간을 누르면 길이를 확인할 수 있어요.</div>
         <div class="force-legend" aria-label="실험 결과 색상 설명">
           <span><i class="tension-swatch"></i>인장: 잡아당기는 힘</span>
           <span><i class="compression-swatch"></i>압축: 누르는 힘</span>
@@ -153,15 +156,15 @@
       <details>
         <summary>조작 방법과 해석 가정 보기</summary>
         <ul>
-          <li>도로와 일반 부재는 양 끝을 드래그해 그립니다. 초록색 원은 연결 위치예요.</li>
+          <li>도로와 트러스 부재는 양 끝을 드래그해 그립니다. 초록색 원은 연결 위치예요.</li>
           <li>교각은 한 번 눌러 배치하고, 교각 상단을 드래그해 옮깁니다.</li>
-          <li>선택·삭제 도구는 절점 사이의 구간 하나를 선택합니다. 선택 삭제를 눌러 확정하세요.</li>
+          <li>지우개로 구간이나 교각을 한 번 누르면 지워져요. 실행 취소로 되돌릴 수 있어요.</li>
           <li>마우스 휠로 확대·축소하고, 터치 화면에서는 두 손가락으로 확대·축소하거나 화면을 옮깁니다.</li>
-          <li>한 칸은 1 m예요. 도로와 일반 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
+          <li>한 칸은 1 m예요. 도로와 트러스 부재는 최대 7칸, 도로 경사는 최대 45°예요.</li>
           <li>통행 대상마다 중량을 하나의 수직 집중하중으로 옮겨 가며 계산해요. 갈림길에서는 도로 구간이 가장 적은 경로를 이용하고, 동률이면 먼저 설치한 구간을 따라가요.</li>
           <li>점수는 교육용 단순화 모델이에요. 실제 교량의 공식 평가 기준과는 차이가 있어요. 예산을 넘어도 통행 실험과 승인을 받을 수 있어요.</li>
           <li>교육용 준정적 실험이에요. 자중·충격·진동·피로와 파손 후 붕괴는 계산하지 않아요. 끊어짐과 좌굴은 기준을 넘은 부재의 원인 표시예요. 도로 수직 변형의 게임 기준은 <span id="limit-mm"></span> mm예요.</li>
-          <li>왼쪽 힌지는 수평·수직을, 오른쪽 롤러와 교각은 수직을 지지해요. 도로는 휨과 축력을, 일반 부재는 축력을 전달합니다.</li>
+          <li>왼쪽 힌지는 수평·수직을, 오른쪽 롤러와 교각은 수직을 지지해요. 도로는 휨과 축력을, 트러스 부재는 축력을 전달합니다.</li>
         </ul>
       </details>
     </section>

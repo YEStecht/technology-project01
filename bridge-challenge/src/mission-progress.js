@@ -1,20 +1,17 @@
 import { FREE, MISSIONS } from "./missions.js";
-import { EVALUATION_VERSION } from "./mission-experiment.js";
 
 export function localProgressRepository(storage, key = "bridge-challenge.chapter1.v1") {
   return {
-    load() {
-      return JSON.parse(storage.getItem(key) || "null");
-    },
-    save(state) {
-      storage.setItem(key, JSON.stringify(state));
-    },
+    load: () => JSON.parse(storage.getItem(key) || "null"),
+    save: (state) => storage.setItem(key, JSON.stringify(state)),
   };
 }
+
 function validScore(s, m) {
   return (
     s?.mode === "mission" &&
-    s.version === EVALUATION_VERSION &&
+    typeof s.version === "string" &&
+    s.version.length > 0 &&
     s.missionId === m.id &&
     [
       [s.economy, 300],
@@ -31,41 +28,88 @@ function validScore(s, m) {
     s.safetyMargin <= 1
   );
 }
+
 export function createProgress(repository) {
-  let saved,
-    storageError = false;
-  try {
-    saved = repository.load();
-  } catch {
-    storageError = true;
+  const approved = new Set(),
+    seenTools = new Set(),
+    records = new Map();
+  let storageError = false;
+
+  function keep(m, score) {
+    const versions = records.get(m.id) ?? new Map();
+    if (!versions.has(score.version) || score.total > versions.get(score.version).total) {
+      versions.set(score.version, { ...score });
+    }
+    records.set(m.id, versions);
   }
-  const best = {};
-  for (const m of MISSIONS) {
-    if (!validScore(saved?.best?.[m.id], m)) break;
-    best[m.id] = saved.best[m.id];
+
+  function restore() {
+    try {
+      const saved = repository.load();
+      if (!saved) return;
+      const savedApprovals = Array.isArray(saved.approved) ? saved.approved : [];
+      for (const m of MISSIONS) {
+        // v1 stored one best per mission. Approval survives changes of scoring version.
+        const scores = [saved.best?.[m.id], ...(Array.isArray(saved.records) ? saved.records : [])].filter(
+          (s) => validScore(s, m)
+        );
+        if (!scores.length && !savedApprovals.includes(m.id) && !approved.has(m.id)) break;
+        approved.add(m.id);
+        scores.forEach((score) => keep(m, score));
+      }
+      if (Array.isArray(saved.seenTools)) saved.seenTools.forEach((id) => seenTools.add(id));
+    } catch {
+      storageError = true;
+    }
   }
+  function save() {
+    try {
+      repository.save({
+        schema: 2,
+        approved: [...approved],
+        seenTools: [...seenTools],
+        records: [...records.values()].flatMap((versions) => [...versions.values()]),
+      });
+      storageError = false;
+    } catch {
+      storageError = true;
+    }
+  }
+  restore();
+
   function unlocked(id) {
-    if (id === FREE) return Boolean(best[MISSIONS.at(-1).id]);
-    const index = MISSIONS.findIndex((m) => m.id === id);
-    return index === 0 || (index > 0 && Boolean(best[MISSIONS[index - 1].id]));
+    if (id === FREE) return approved.has(MISSIONS.at(-1).id);
+    const i = MISSIONS.findIndex((m) => m.id === id);
+    return i === 0 || (i > 0 && approved.has(MISSIONS[i - 1].id));
   }
   return {
     unlocked,
-    best: (id) => best[id],
+    approved: (id) => approved.has(id),
+    best: (id) => records.get(id)?.get(MISSIONS.find((m) => m.id === id)?.version),
+    previous: (id) =>
+      [...(records.get(id)?.values() ?? [])].filter(
+        (s) => s.version !== MISSIONS.find((m) => m.id === id)?.version
+      ),
+    get toolOrder() {
+      return Math.min(approved.size + 1, MISSIONS.length);
+    },
+    seen: (id) => seenTools.has(id),
+    acknowledge(ids) {
+      restore();
+      ids.forEach((id) => seenTools.add(id));
+      save();
+    },
     get storageError() {
       return storageError;
     },
     approve(score) {
+      restore();
       const m = MISSIONS.find((m) => m.id === score?.missionId);
-      if (!m || !unlocked(m.id) || !validScore(score, m)) return false;
-      const first = !best[m.id];
-      if (first || score.total > best[m.id].total) best[m.id] = { ...score };
-      try {
-        repository.save({ best });
-        storageError = false;
-      } catch {
-        storageError = true;
-      }
+      if (!m || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
+      const first = !approved.has(m.id);
+      approved.add(m.id);
+      keep(m, score);
+      save();
       return first;
     },
   };

@@ -4,10 +4,10 @@ import { initialDesign, groundAt } from "../src/mission-design.js";
 
 // Distances are grid cells from the left bank. Each fixture is independent of the UI bundle.
 export const CASES = [
-  [{ piers: [4] }, { panels: 2 }],
-  [{ piers: [3, 7] }, { piers: [5], panels: 2 }],
+  [{}, { crest: true }],
+  [{}, { piers: [5] }],
   [{ piers: [2] }, { panels: 4 }],
-  [{ panels: 2 }, { panels: 4, depth: -2 }],
+  [{}, { panels: 4 }],
   [{ piers: [3, 11] }, { panels: 2 }],
   [{ piers: [2, 4, 6, 8, 10, 12] }, { piers: [2, 4, 6, 9, 11, 12], panels: 2 }],
   [{ piers: [4, 9, 14] }, { piers: [4, 9, 14], panels: 3 }],
@@ -16,11 +16,11 @@ export const CASES = [
     { piers: [4, 14], panels: 3 },
   ],
 ];
-export function buildFixture(m, { piers = [], panels = 0, depth = 2 }) {
+export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = false }) {
   let design = initialDesign(m);
   const deck = (i) => ({
     x: m.supports[0].x + i * GRID_SIZE,
-    y: m.supports[0].y - (m.terrain.clearances.length && i > 0 && i < m.spanM ? GRID_SIZE : 0),
+    y: m.supports[0].y - ((crest || m.terrain.clearances.length) && i > 0 && i < m.spanM ? GRID_SIZE : 0),
   });
   function take(result) {
     if (!result.ok) throw Error(result.message);
@@ -30,6 +30,7 @@ export function buildFixture(m, { piers = [], panels = 0, depth = 2 }) {
     take(addDesignMember(design, a, b, { type, snap: false }));
   }
   const joints = new Set([0, m.spanM, ...piers]);
+  if (crest) joints.add(m.spanM / 2);
   if (m.terrain.clearances.length) {
     joints.add(1);
     joints.add(m.spanM - 1);

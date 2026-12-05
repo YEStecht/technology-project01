@@ -6,13 +6,14 @@ import {
 import {
   BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
 } from "./editor-geometry.js";
-import { createPointerInteraction, pinchGeometry } from "./editor-pointers.js";
+import { createPointerInteraction, eraserTap, pinchGeometry } from "./editor-pointers.js";
 import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
 import { createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
 import { playTraffic, trafficInventory } from "./traffic-controls.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
 
+import { availableTools, TOOLS } from "./construction-tools.js";
 import { FREE, MISSIONS, missionById } from "./missions.js";
 import { groundAt, initialDesign, PIER, terrainProblem } from "./mission-design.js";
 import { createProgress, localProgressRepository } from "./mission-progress.js";
@@ -26,16 +27,9 @@ const progress = createProgress(localProgressRepository({
   getItem: key => window.localStorage.getItem(key),
   setItem: (key, value) => window.localStorage.setItem(key, value),
 }));
-let mission = MISSIONS.find(m => !progress.best(m.id)) ?? MISSIONS[0];
+let mission = MISSIONS.find(m => !progress.approved(m.id)) ?? MISSIONS[0];
 let history;
 let freeCounts = { ...DEFAULT_TRAFFIC };
-const tools = {
-  road: ["도로", "도로의 시작점에서 끝점까지 드래그하세요."],
-  truss: ["일반 부재", "가로, 세로 또는 대각선으로 부재를 드래그하세요."],
-  pier: ["교각", "눌러서 배치하고, 설치된 교각의 상단을 드래그해 옮기세요."],
-  select: ["선택·삭제", "부재 구간이나 교각을 눌러 선택하세요."],
-  pan: ["화면 이동", "캔버스를 드래그해 화면을 이동하세요."],
-};
 const alreadySnapped = { snap: false };
 let design;
 let tool = "road";
@@ -157,7 +151,7 @@ function memberInfo(forces, utilization) {
   }
   const member = selected && design.members.find(({ id }) => id === selected.id);
   if (!member) {
-    info.textContent = "선택·삭제 도구로 부재를 누르면 길이와 실험 결과를 볼 수 있어요.";
+    info.textContent = "화면 이동·관찰 도구로 구간을 누르면 길이를, 실험 후에는 힘을 볼 수 있어요.";
     return;
   }
   const road = memberType(member) === MEMBER_TYPES.ROAD;
@@ -165,7 +159,7 @@ function memberInfo(forces, utilization) {
   const b = nodeById(member.endNodeId);
   const detail = forces.get(member.id);
   const ratio = utilization.get(member.id);
-  const parts = [`${road ? "도로" : "일반 부재"} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
+  const parts = [`${road ? "도로" : "트러스 부재"} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
   if (detail && ratio) {
     const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
     parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
@@ -259,7 +253,7 @@ function render() {
   const roadGuide = $("#road-guide");
   roadGuide.hidden = locked;
   roadGuide.textContent = roadConnected
-    ? "도로 연결 완료! 부재·교각으로 보강하거나 통행 실험을 해 보세요."
+    ? "도로가 연결됐어요. 통행 실험을 시작할 수 있어요."
     : suggestedRoadStart()
       ? "첫 도로는 왼쪽 시작점에서 출발해요. 끝점을 누르거나 드래그해 설치하세요."
       : "초록색 도착점까지 도로를 이어 보세요. 도로가 연결되면 하중을 전달할 수 있어요.";
@@ -274,11 +268,10 @@ function render() {
   $("#exit-test").textContent = finished ? "설계 수정" : "실험 취소";
   $("#experiment-strip").hidden = !locked;
   $("#peak-state").hidden = !(finished && experiment.record?.frame.result.passed);
-  $("#delete-member").disabled = locked || !selected;
   $("#undo-design").disabled = locked || !history.canUndo;
   $("#redo-design").disabled = locked || !history.canRedo;
   $("#reset-design").disabled = locked || (!design.members.length && !design.piers.length);
-  document.querySelectorAll("[data-tool]").forEach(button => { button.disabled = locked; });
+  document.querySelectorAll("[data-tool]").forEach(button => { button.disabled = locked || !canUse(button.dataset.tool); });
   inventory.lock(locked || Boolean(mission));
   showCost(design, mission);
   showScore(experiment?.record?.score, experiment?.first, mission);
@@ -321,7 +314,7 @@ function selectTarget(target, warning = false) {
   selected = target;
   if (target) {
     const label = target.kind === "pier" ? "교각" : "강조된 절점 사이 구간";
-    guide(`${label} ${target.id}${warning ? "의 실패 원인을 확인하세요." : "을 선택했어요. 선택 삭제로 지울 수 있어요."}`);
+    guide(`${label} ${target.id}${warning ? "의 실패 원인을 확인하세요." : "을 선택했어요."}`);
   } else guide("부재 구간이나 교각을 눌러 선택하세요.");
   render();
   if (warning) hintVisibility.reopen();
@@ -335,8 +328,9 @@ function beginDrag(pointer) {
   const point = worldPoint(pointer);
   drag = { tool: experiment ? "pan" : tool, from: pointer, previous: pointer };
   if (drag.tool === "pan") return;
-  if (tool === "select" || pointer.warning) {
+  if (tool === "erase" || pointer.warning) {
     drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
+    if (tool === "erase") drag.tap = eraserTap(pointer, drag.target);
     if (drag.target?.kind === "member") {
       const segment = memberSegments(design).find(({ member }) => member.id === drag.target.id);
       previewLayer.replaceChildren(line(segment.a, segment.b, "selection-outline"));
@@ -373,7 +367,11 @@ function previewDrag(pointer) {
     drag.previous = pointer;
     return;
   }
-  if (drag.tool === "select" || drag.from.warning) return;
+  if (drag.tap) {
+    if (!drag.tap.track(pointer)) previewLayer.replaceChildren();
+    return;
+  }
+  if (drag.from.warning) return;
   const snap = dragPoint(pointer);
   drag.magnetId = snap.point.id;
   drag.previewSnap = snap;
@@ -427,6 +425,7 @@ function finishDrag(pointer) {
   if (action.tool === "pan") {
     previewDrag(pointer);
     cancelDrag();
+    if (!moved && !experiment) selectTarget(hitDesign(design, worldPoint(pointer), pickRadius(pointer)));
     if (!moved && experiment?.phase === "finished" && action.from.member) {
       selected = { kind: "member", id: action.from.member };
       renderStructure();
@@ -435,9 +434,16 @@ function finishDrag(pointer) {
     }
     return;
   }
-  const snapped = action.tool !== "select" && !action.from.warning ? action.previewSnap : null;
+  if (action.tap) {
+    const hit = hitDesign(design, worldPoint(pointer), pickRadius(pointer));
+    const target = action.tap.released(pointer, hit);
+    cancelDrag();
+    if (target) erase(target);
+    return;
+  }
+  const snapped = action.previewSnap;
   cancelDrag();
-  if (action.from.warning || action.tool === "select") {
+  if (action.from.warning) {
     if (!moved) selectTarget(action.target, Boolean(action.from.warning));
     return;
   }
@@ -456,7 +462,7 @@ function finishDrag(pointer) {
     return;
   }
   edit((current) => addDesignMember(current, action.start, end.point, { ...alreadySnapped, type: action.tool }),
-    end.limited ? "허용 범위까지 그렸어요." : road ? "도로를 추가했어요." : "일반 부재를 추가했어요.");
+    end.limited ? "허용 범위까지 그렸어요." : road ? "도로를 추가했어요." : "트러스 부재를 추가했어요.");
 }
 
 const pointers = createPointerInteraction({
@@ -507,7 +513,12 @@ svg.addEventListener("wheel", (event) => {
   cancelDrag();
 }, { passive: false });
 
+function canUse(id) {
+  return TOOLS[id].order <= progress.toolOrder;
+}
+
 function setTool(next) {
+  if (!canUse(next)) return;
   pointers.reset();
   selected = null;
   tool = next;
@@ -518,21 +529,31 @@ function setTool(next) {
     button.setAttribute("aria-pressed", active);
   });
   showItem(next);
-  guide(next === "road" && suggestedRoadStart() ? "첫 도로의 끝점을 눌러 설치하세요." : tools[next][1]);
+  guide(next === "road" && suggestedRoadStart() ? "첫 도로의 끝점을 눌러 설치하세요." : TOOLS[next].use);
   render();
 }
 
 function showItem(name) {
-  $("#inventory-name").textContent = tools[name][0];
-  $("#inventory-description").textContent = descriptions[name];
+  $("#inventory-name").textContent = TOOLS[name].name;
+  $("#inventory-description").textContent = canUse(name) ? TOOLS[name].role : `미션 ${TOOLS[name].order}에서 열려요.`;
 }
-const descriptions = {
-  road: "차량이 지나가는 길",
-  truss: "교량을 지탱하는 구조물",
-  pier: "교량을 아래에서 받치는 기둥",
-  select: "설치한 구조물 제거",
-  pan: "캔버스의 보이는 위치 이동",
-};
+
+function showTools() {
+  const ids = availableTools(progress.toolOrder).filter(id => TOOLS[id].order > 0);
+  const entries = ids => ids.map(id => {
+    const { name, role, use } = TOOLS[id];
+    return listItem(`${name} · ${role} ${use}`);
+  });
+  const fresh = ids.filter(id => !progress.seen(id));
+  $("#tool-library").replaceChildren(...entries(ids));
+  $("#new-tools").replaceChildren(...entries(fresh));
+  $("#tool-unlock").hidden = !fresh.length;
+  $("#ack-tools").onclick = () => {
+    progress.acknowledge(fresh);
+    showTools();
+    showChoices(progress, mission?.id ?? FREE);
+  };
+}
 document.querySelectorAll("button[data-tool]").forEach((button) => {
   const { tool: name } = button.dataset;
   button.addEventListener("click", () => setTool(name));
@@ -541,12 +562,12 @@ document.querySelectorAll("button[data-tool]").forEach((button) => {
   button.addEventListener("pointerenter", (event) => { if (event.pointerType === "mouse") showItem(name); });
   button.addEventListener("pointerleave", () => showItem(tool));
 });
-$("#delete-member").addEventListener("click", () => {
-  if (!selected) return;
+function erase(target) {
+  if (experiment) return;
   pointers.reset();
-  if (selected.kind === "pier") edit((current) => removePier(current, selected.id), "선택한 교각을 삭제했어요.");
-  else edit((current) => ({ ok: true, design: removeMember(current, selected.id) }), "강조된 구간을 삭제했어요.");
-});
+  if (target.kind === "pier") edit((current) => removePier(current, target.id), "선택한 교각을 삭제했어요.");
+  else edit((current) => ({ ok: true, design: removeMember(current, target.id) }), "강조된 구간을 삭제했어요.");
+}
 $("#undo-design").addEventListener("click", () => {
   pointers.reset();
   updateDesign(history.undo(), "이전 설계로 돌아갔어요.");
@@ -556,7 +577,7 @@ $("#redo-design").addEventListener("click", () => {
   updateDesign(history.redo(), "취소한 편집을 다시 적용했어요.");
 });
 $("#reset-design").addEventListener("click", () => {
-  if (!window.confirm("도로, 일반 부재, 교각을 모두 지울까요?")) return;
+  if (!window.confirm("도로, 트러스 부재, 교각을 모두 지울까요?")) return;
   allowFirstRoad = true;
   edit(() => ({ ok: true, design: initialDesign(mission) }), "설계를 초기화했어요.");
   showView(mission ? FIT_VIEW : BUILD_VIEW);
@@ -588,7 +609,7 @@ function leaveExperiment() {
   svg.classList.remove("in-transit", "approved", "unstable");
   hintVisibility.reset();
   drawTraffic();
-  guide(tools[tool][1]);
+  guide(TOOLS[tool].use);
   render();
 }
 
@@ -629,6 +650,7 @@ $("#run-analysis").onclick = () => {
       svg.classList.remove("in-transit");
       if (record.score) {
         experiment.first = progress.approve(record.score);
+        showTools();
         showChoices(progress, mission.id);
         showBrief(mission, progress);
       }
@@ -650,7 +672,7 @@ $("#run-analysis").onclick = () => {
     guide(error.failureReasons[0], true);
     render();
     hintVisibility.close();
-  }, mission?.id ?? FREE);
+  }, mission?.id ?? FREE, progress.toolOrder);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());
@@ -667,7 +689,7 @@ document.addEventListener("keydown", (event) => {
   if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
     event.preventDefault();
-    $("#delete-member").click();
+    erase(selected);
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
     event.preventDefault();
@@ -687,6 +709,7 @@ function enter(id) {
   selected = null;
   allowFirstRoad = true;
   invalidateAnalysis();
+  showTools();
   showChoices(progress, id);
   showBrief(mission, progress);
   showView(mission ? FIT_VIEW : BUILD_VIEW);

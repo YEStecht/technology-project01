@@ -44,3 +44,19 @@ export function pinchGeometry([a, b]) {
     distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
   };
 }
+
+// Screen pixels keep the tap tolerance independent of the canvas zoom.
+export function eraserTap(start, target) {
+  const tolerance = start.type === "touch" ? 12 : 5;
+  let withinTap = true;
+  function track(point) {
+    if (Math.hypot(point.x - start.x, point.y - start.y) > tolerance) withinTap = false;
+    return withinTap;
+  }
+  return {
+    track,
+    released(point, hit) {
+      return track(point) && target && hit?.kind === target.kind && hit.id === target.id ? target : null;
+    },
+  };
+}

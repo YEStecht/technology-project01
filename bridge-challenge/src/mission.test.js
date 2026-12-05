@@ -133,16 +133,17 @@ test("valley and foundation edges reject forbidden and forged intermediate suppo
   const forged = buildFixture(valley, { panels: 3 });
   forged.nodes.at(-1).restraints = { y: true };
   assert.equal(terrainProblem(forged, valley).code, "support_invalid");
-  const badBase = buildFixture(village, CASES[0][0]);
+  const badBase = buildFixture(tourism, CASES[1][1]);
   badBase.piers[0].ground.y -= 40;
-  assert.equal(terrainProblem(badBase, village).code, "pier_zone");
+  assert.equal(terrainProblem(badBase, tourism).code, "pier_zone");
 });
 test("a weaker schedule cannot approve an unsafe deck, and failure preserves the design", () => {
-  const d = buildFixture(tourism, {}),
+  const freight = MISSIONS[5];
+  const d = buildFixture(freight, {}),
     original = structuredClone(d);
-  const result = run(tourism, d, { walker: 1 });
+  const result = run(freight, d, { walker: 1 });
   assert.equal(result.frame.result.passed, false);
-  assert.ok(result.frame.active.every((v) => v.type === "bus"));
+  assert.ok(result.frame.active.every((v) => v.type === "heavyTruck"));
   assert.equal(result.score, undefined);
   assert.deepEqual(d, original);
   const free = startSession(d, FREE, { walker: 1 }).advance(Infinity);
