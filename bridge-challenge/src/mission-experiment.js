@@ -3,7 +3,7 @@ import { designCost, terrainProblem } from "./mission-design.js";
 import { FREE, missionById } from "./missions.js";
 import { findRoadPath, memberType } from "./bridge-model.js";
 
-import { lockedDesignTool, TOOLS } from "./construction-tools.js";
+import { lockedDesignTool, toolState, TOOLS } from "./construction-tools.js";
 const invalid = (code, message) => ({
   passed: false,
   analysisStatus: "invalid",
@@ -87,7 +87,9 @@ export function startSession(design, modeId, freeCounts, toolOrder) {
 export function runMission(design, mission, toolOrder = mission.order) {
   const problem = terrainProblem(design, mission);
   if (problem) return { error: invalid(problem.code, problem.message) };
-  const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order);
+  const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order, mission);
+  if (locked && toolState(locked, toolOrder, mission) === "restricted")
+    return { error: invalid("tool_restricted", `이 미션에서는 ${TOOLS[locked].name} 도구를 사용할 수 없어요.`) };
   if (locked) return { error: invalid("tool_locked", `${TOOLS[locked].name} 도구가 아직 잠겨 있어요.`) };
   const { loadTool, verticalLimitM } = mission.approval;
   const pierTops = design.piers.map((pier) => pier.topNodeId);

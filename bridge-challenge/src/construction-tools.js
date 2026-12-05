@@ -37,8 +37,17 @@ export function availableTools(order) {
   return Object.keys(TOOLS).filter((id) => TOOLS[id].order <= order);
 }
 
-export function lockedDesignTool(design, order) {
-  if (design.piers?.length && order < TOOLS.pier.order) return "pier";
-  if (order < TOOLS.truss.order && design.members.some((m) => memberType(m) === "truss")) return "truss";
+export const FREE_DESIGN_TOOLS = ["road", "erase", "pier", "truss"];
+
+export function toolState(id, order, mission) {
+  if (!TOOLS[id] || TOOLS[id].order > order) return "locked";
+  const allowed = mission ? mission.allowedTools : FREE_DESIGN_TOOLS;
+  if (id !== "pan" && allowed && !allowed.includes(id)) return "restricted";
+  return "available";
+}
+
+export function lockedDesignTool(design, order, mission) {
+  if (design.piers?.length && toolState("pier", order, mission) !== "available") return "pier";
+  if (toolState("truss", order, mission) !== "available" && design.members.some(m => memberType(m) === "truss")) return "truss";
   return null;
 }

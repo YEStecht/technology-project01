@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MISSIONS, FREE } from "./missions.js";
 import { createProgress } from "./mission-progress.js";
-import { availableTools, TOOLS } from "./construction-tools.js";
-import { startSession } from "./mission-experiment.js";
+import { availableTools, toolState, TOOLS } from "./construction-tools.js";
+import { runMission, startSession } from "./mission-experiment.js";
 import { eraserTap, createPointerInteraction } from "./editor-pointers.js";
 import { addDesignMember, addPier } from "./bridge-model.js";
 import { buildFixture, CASES } from "../test-support/mission-designs.js";
@@ -81,11 +81,13 @@ test("partial v1 progress survives a new tool acknowledgement and retries", () =
   assert.deepEqual(restored.previous(a.id), [old]);
 });
 
-test("worker checks the unlocked tools independently and accepts them on a later replay", () => {
+test("worker checks the unlocked tools independently and rejects restricted tools even on replay", () => {
   const mission = MISSIONS[1];
   const d = buildFixture(mission, { panels: 2, piers: [5] });
   assert.equal(startSession(d, mission.id, {}, 2).error.failureDetails[0].code, "tool_locked");
-  assert.ok(startSession(d, mission.id, {}, 3).advance(Infinity).score);
+  const original = structuredClone(d);
+  assert.equal(startSession(d, mission.id, {}, 3).error.failureDetails[0].code, "tool_restricted");
+  assert.deepEqual(d, original);
   const pier = buildFixture(mission, { piers: [5] });
   assert.equal(startSession(pier, mission.id, {}, 1).error.failureDetails[0].code, "tool_locked");
 });
@@ -162,7 +164,7 @@ test("a restrained pier with only a horizontal link has zero vertical reaction e
     top = { x: 400, y: 400 };
   const link = addDesignMember(d, tip, top, { type: "truss", snap: false });
   const pier = addPier(link.design, top, { groundY: 420, snap: false });
-  const r = startSession(pier.design, m.id, {}, 3).advance(Infinity);
+  const r = runMission(pier.design, { ...m, allowedTools: undefined }, 3).advance(Infinity);
   assert.ok(r.peakToolForceN < 1e-8 && r.maxDeflection < m.approval.verticalLimitM);
   assert.equal(r.frame.result.failureDetails[0].code, "pier_load");
   assert.equal(r.score, undefined);
@@ -172,7 +174,7 @@ test("piers and a stable but unloaded triangle cannot satisfy the truss commissi
   const m = MISSIONS[2];
   for (const sideTriangle of [false, true]) {
     const d = buildFixture(m, { piers: [2, 10], sideTriangle });
-    const r = startSession(d, m.id).advance(Infinity);
+    const r = runMission(d, { ...m, allowedTools: undefined }).advance(Infinity);
     assert.ok(r.maxDeflection < m.approval.verticalLimitM && r.peakToolForceN < 1e-8);
     assert.equal(r.frame.result.failureDetails[0].code, "truss_load");
     assert.equal(r.score, undefined);
@@ -202,7 +204,7 @@ test("introductory deck accepts two profiles but a single dangling bar is unstab
   const m = MISSIONS[0],
     d = buildFixture(m, {});
   const loose = addDesignMember(d, m.supports[0], { x: 480, y: 240 }, { type: "truss", snap: false });
-  assert.equal(startSession(loose.design, m.id, {}, 3).error.analysisStatus, "unstable");
+  assert.equal(runMission(loose.design, { ...m, allowedTools: undefined }, 3).error.analysisStatus, "unstable");
 });
 
 test("the valley alternatives expose signed tension and compression under passing traffic", () => {
@@ -216,4 +218,17 @@ test("the valley alternatives expose signed tension and compression under passin
     const forces = r.worst.result.memberForces.filter((f) => trusses.has(f.memberId));
     assert.ok(forces.some((f) => f.force > 1) && forces.some((f) => f.force < -1));
   }
+});
+
+test("mission construction palettes stay restricted on replay while navigation and free design remain available", () => {
+  const palettes = [["road","erase"],["road","erase","pier"],["road","erase","truss"],["road","erase","truss"]];
+  for (const [i, ids] of palettes.entries()) {
+    for (const order of [i+1,8]) {
+      assert.deepEqual(availableTools(order).filter(id => id !== "pan" && toolState(id,order,MISSIONS[i]) === "available"),ids);
+      assert.equal(toolState("pan",order,MISSIONS[i]),"available");
+    }
+  }
+  assert.equal(toolState("pier",1,MISSIONS[0]),"locked");
+  assert.equal(toolState("pier",8,MISSIONS[0]),"restricted");
+  assert.ok(Object.keys(TOOLS).every(id => toolState(id,8,null) === "available"));
 });

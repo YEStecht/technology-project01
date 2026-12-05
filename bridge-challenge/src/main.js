@@ -13,7 +13,7 @@ import { playTraffic, trafficInventory } from "./traffic-controls.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
 
-import { availableTools, TOOLS } from "./construction-tools.js";
+import { availableTools, toolState, TOOLS } from "./construction-tools.js";
 import { FREE, MISSIONS, missionById } from "./missions.js";
 import { groundAt, initialDesign, PIER, terrainProblem } from "./mission-design.js";
 import { createProgress, localProgressRepository } from "./mission-progress.js";
@@ -275,7 +275,15 @@ function render() {
   $("#undo-design").disabled = locked || !history.canUndo;
   $("#redo-design").disabled = locked || !history.canRedo;
   $("#reset-design").disabled = locked || (!design.members.length && !design.piers.length);
-  document.querySelectorAll("[data-tool]").forEach(button => { button.disabled = locked || !canUse(button.dataset.tool); });
+  document.querySelectorAll("[data-tool]").forEach(button => {
+    const id = button.dataset.tool;
+    const state = toolState(id, progress.toolOrder, mission);
+    button.dataset.access = state;
+    button.disabled = locked || state !== "available";
+    const reason = state === "locked" ? " · 아직 잠겨 있어요" : state === "restricted" ? " · 이 미션에서는 사용할 수 없어요" : "";
+    button.title = TOOLS[id].name + reason;
+    button.setAttribute("aria-label", button.title);
+  });
   inventory.lock(locked || Boolean(mission));
   showCost(design, mission);
   showScore(experiment?.record?.score, experiment?.first, mission);
@@ -330,6 +338,7 @@ function renderSnap(snap) {
 
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
+  if (!experiment && !canUse(tool)) return;
   drag = { tool: experiment ? "pan" : tool, from: pointer, previous: pointer };
   if (drag.tool === "pan") return;
   if (tool === "erase" || pointer.warning) {
@@ -518,11 +527,11 @@ svg.addEventListener("wheel", (event) => {
 }, { passive: false });
 
 function canUse(id) {
-  return TOOLS[id].order <= progress.toolOrder;
+  return toolState(id, progress.toolOrder, mission) === "available";
 }
 
 function setTool(next) {
-  if (!canUse(next)) return;
+  if (experiment || !canUse(next)) return;
   pointers.reset();
   selected = null;
   tool = next;
@@ -539,7 +548,7 @@ function setTool(next) {
 
 function showItem(name) {
   $("#inventory-name").textContent = TOOLS[name].name;
-  $("#inventory-description").textContent = canUse(name) ? TOOLS[name].role : `미션 ${TOOLS[name].order}에서 열려요.`;
+  $("#inventory-description").textContent = canUse(name) ? TOOLS[name].role : toolState(name, progress.toolOrder, mission) === "restricted" ? "이 미션에서는 사용할 수 없어요." : `미션 ${TOOLS[name].order}에서 열려요.`;
 }
 
 function showTools() {

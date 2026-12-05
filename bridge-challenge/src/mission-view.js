@@ -44,9 +44,9 @@ export function showBrief(m, progress) {
       .join(", ");
   $("#mission-advice").textContent = m
     ? `경간 ${m.spanM} m · 지정 통행 ${traffic} · 추천 도구 ${m.tools.join(", ")}. ${m.hint} ` +
-      (m.terrain.pierZones.length
+      (m.terrain.pierZones.length && (!m.allowedTools || m.allowedTools.includes("pier"))
         ? "초록색 지면에 교각 받침 전체를 놓으세요."
-        : "이 지형에는 교각을 설치할 수 없어요.")
+        : "이 미션에서는 교각을 설치할 수 없어요.")
     : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
   if (m?.approval.loadTool) {
     const { loadTool, minForceN, verticalLimitM } = m.approval;
@@ -69,7 +69,7 @@ export function showBrief(m, progress) {
     $("#landscape").innerHTML =
       `<rect x="${a.x}" y="${waterY}" width="${b.x - a.x}" height="${520 - waterY}" fill="#8acddc"/>
       <polygon points="${bed} 960,520 0,520" fill="#c6d8b6"/><polyline points="${bed}" fill="none" stroke="#778569" stroke-width="3"/>` +
-      pierZones
+      (m.allowedTools && !m.allowedTools.includes("pier") ? [] : pierZones)
         .map(
           ([l, r]) =>
             `<line x1="${l}" x2="${r}" y1="${groundAt(m, l)}" y2="${groundAt(m, r)}" stroke="#247354" stroke-width="8"/>`

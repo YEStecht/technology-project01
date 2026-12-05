@@ -369,3 +369,7 @@ button:focus-visible,
 .mission-brief details { padding: 4px 0; }
 .budget-strip { margin-top: 8px; }
 #mission-score { font-weight: 650; line-height: 1.6; }
+
+.tool-button:disabled { filter: grayscale(1); }
+.tool-button[data-access="locked"] { position: relative; }
+.tool-button[data-access="locked"]::after { content: "🔒"; position: absolute; right: 1px; top: 0; }

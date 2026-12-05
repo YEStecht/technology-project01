@@ -37,6 +37,7 @@ function mission({ approval, banks, bedY, riverbed, pierZones = [], clearances =
 export const MISSIONS = [
   mission({
     order: 1,
+    allowedTools: ["road", "erase"],
     version: "ch1-v2",
     title: "걸어서 학교로",
     difficulty: 1,
@@ -53,6 +54,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 2,
+    allowedTools: ["road", "erase", "pier"],
     version: "ch1-v3",
     title: "자전거가 오는 길",
     difficulty: 1,
@@ -71,6 +73,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 3,
+    allowedTools: ["road", "erase", "truss"],
     version: "ch1-v3",
     title: "삼각형을 세워라",
     difficulty: 2,
@@ -84,7 +87,7 @@ export const MISSIONS = [
     budget: 250,
     approval: { verticalLimitM: 0.00085, loadTool: "truss", minForceN: 200 },
     evaluation: { marginTarget: 0.98, deflectionTargetM: 0.00022 },
-    background: "자전거 길 아래에서 기초를 놓을 자리는 양쪽에만 있어요.",
+    background: "자전거 길은 양쪽 둑 사이를 교각 없이 건너야 해요.",
     request: "트러스 부재로 하중을 나누어 자전거 세 대가 이어서 건너게 하세요.",
     tools: ["도로", "트러스 부재"],
     hint: "네모난 틀에 대각재를 넣어 삼각형을 만들면 모양이 어떻게 달라질까요?",
@@ -92,6 +95,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 4,
+    allowedTools: ["road", "erase", "truss"],
     version: "ch1-v3",
     title: "힘의 방향을 찾아라",
     difficulty: 2,
