@@ -8,15 +8,31 @@ export const CASES = [
   [{ piers: [5] }, { piers: [3, 7] }],
   [{ centerPost: 2 }, { panels: 4 }],
   [{ centerPost: -2 }, { panels: 4 }],
-  [{ piers: [3, 11] }, { panels: 2 }],
-  [{ piers: [2, 4, 6, 8, 10, 12] }, { piers: [2, 4, 6, 9, 11, 12], panels: 2 }],
+  [{ archRise: 3 }, { archRise: 4, shoulders: true }],
+  [
+    { archRise: 3, tie: true },
+    { archRise: 4, shoulders: true, tie: true },
+  ],
   [{ piers: [4, 9, 14] }, { piers: [4, 9, 14], panels: 3 }],
   [
     { piers: [4, 14], panels: 2 },
     { piers: [4, 14], panels: 3 },
   ],
 ];
-export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = false, centerPost = 0, sideTriangle = false }) {
+export function buildFixture(
+  m,
+  {
+    piers = [],
+    panels = 0,
+    depth = 2,
+    crest = false,
+    centerPost = 0,
+    sideTriangle = false,
+    archRise = 0,
+    shoulders = false,
+    tie = false,
+  }
+) {
   let design = initialDesign(m);
   const deck = (i) => ({
     x: m.supports[0].x + i * GRID_SIZE,
@@ -28,6 +44,23 @@ export function buildFixture(m, { piers = [], panels = 0, depth = 2, crest = fal
   }
   function link(a, b, type) {
     take(addDesignMember(design, a, b, { type, snap: false }));
+  }
+  if (archRise) {
+    const point = (x, rise) => ({ x: deck(x).x, y: deck(0).y - rise * GRID_SIZE });
+    const xs = [0, 2, 4, 6, 8];
+    const floor = xs.map((x) => point(x, x === 0 || x === 8 ? 0 : 1));
+    const rib = xs.map((x) => point(x, x === 4 ? archRise : x === 2 || x === 6 ? (shoulders ? 3 : 2) : 0));
+    for (let i = 1; i < xs.length; i++) {
+      link(floor[i - 1], floor[i], "road");
+      link(rib[i - 1], rib[i], "rib");
+    }
+    for (const i of [1, 2, 3]) link(floor[i], rib[i], "truss");
+    if (tie) {
+      link(deck(4), floor[2], "truss");
+      link(deck(0), deck(4), "truss");
+      link(deck(4), deck(8), "truss");
+    }
+    return design;
   }
   const joints = new Set([0, m.spanM, ...piers]);
   if (crest) joints.add(m.spanM / 2);

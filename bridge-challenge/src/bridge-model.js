@@ -113,7 +113,7 @@ export function totalLength(design) {
   return design.members.reduce((sum, member) => sum + memberLength(byId[member.startNodeId], byId[member.endNodeId]), 0);
 }
 
-export const MEMBER_TYPES = Object.freeze({ TRUSS: "truss", ROAD: "road" });
+export const MEMBER_TYPES = Object.freeze({ TRUSS: "truss", ROAD: "road", RIB: "rib" });
 export const DEFAULT_EDIT_SETTINGS = Object.freeze({
   gridSize: GRID_SIZE,
   snapDistance: 12,

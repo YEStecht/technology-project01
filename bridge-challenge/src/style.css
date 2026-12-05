@@ -166,6 +166,7 @@ button:disabled {
   stroke-linecap: round;
 }
 .member.truss { stroke: #277eb0; stroke-width: 7; }
+.member.rib, .preview.rib { stroke: #80552c; stroke-width: 9; }
 .member.road { stroke: #344e62; stroke-width: 14; }
 .member.is-tension { stroke: #1870da; }
 .member.is-compression { stroke: #cd443c; }

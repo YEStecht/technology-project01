@@ -81,8 +81,8 @@ function factor(matrix) {
 // geometric constraints independently of E, A and I when a pivot is doubtful.
 function hasMechanism(elements, free) {
   const rows = [];
-  for (const { road, axes, L, dofs } of elements) {
-    const modes = road ? [[-1, 0, 0, 1, 0, 0], [0, 1, L, 0, -1, 0], [0, 0, 1, 0, 0, -1]] : [[-1, 1]];
+  for (const { frame, axes, L, dofs } of elements) {
+    const modes = frame ? [[-1, 0, 0, 1, 0, 0], [0, 1, L, 0, -1, 0], [0, 0, 1, 0, 0, -1]] : [[-1, 1]];
     for (const mode of modes) {
       const coefficients = new Map(dofs.map((d, i) => [d, dot(axes[i], mode)]));
       rows.push(free.map(d => coefficients.get(d) ?? 0));
@@ -123,7 +123,7 @@ function assembleLoads(entries, nodes, elements, size) {
     let node = nodes.get(nodeId);
     if (memberId !== undefined) {
       const e = byMember.get(memberId);
-      if (!e?.road || !Number.isFinite(position) || position < 0 || position > 1) return null;
+      if (e?.member.type !== "road" || !Number.isFinite(position) || position < 0 || position > 1) return null;
       if (position > 0 && position < 1) {
         addRoadLoad(e, position, fx, fy);
         continue;
@@ -203,10 +203,10 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
     pierIds.add(pier.id);
     n.restraints = { y: true, ...n.restraints };
   }
-  const roadNodes = new Set(), pairs = new Set(), memberIds = new Set();
+  const frameNodes = new Set(), pairs = new Set(), memberIds = new Set();
   for (const m of design.members) {
     const a = nodes.get(m?.startNodeId), b = nodes.get(m?.endNodeId);
-    if (!a || !b || !validId(m.id) || memberIds.has(m.id) || !["road", "truss"].includes(memberType(m)) ||
+    if (!a || !b || !validId(m.id) || memberIds.has(m.id) || !["road", "rib", "truss"].includes(memberType(m)) ||
         (a.x === b.x && a.y === b.y) || (m.unsupportedLength !== undefined && !positive(m.unsupportedLength))) {
       return fail("connection_invalid", "부재의 길이와 연결 정보를 확인해 주세요.", "invalid", m?.id);
     }
@@ -214,7 +214,7 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
     if (pairs.has(key)) return fail("connection_invalid", "중복된 부재가 있습니다.", "invalid", m.id);
     pairs.add(key);
     memberIds.add(m.id);
-    if (m.type === "road") { roadNodes.add(a.id); roadNodes.add(b.id); }
+    if (m.type === "road" || m.type === "rib") { frameNodes.add(a.id); frameNodes.add(b.id); }
   }
   const visited = connectedNodeIds(design, nodes.has("N1") ? "N1" : design.nodes[0].id);
   if (nodes.has("N2") && !visited.has("N2")) return fail("disconnected", "오른쪽 지지점까지 연결해 주세요.");
@@ -223,14 +223,14 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
   let size = 0;
   const free = [];
   for (const n of nodes.values()) {
-    const dirs = roadNodes.has(n.id) ? ["x", "y", "rotation"] : ["x", "y"];
+    const dirs = frameNodes.has(n.id) ? ["x", "y", "rotation"] : ["x", "y"];
     n.dofs = dirs.map(dir => {
       if (!n.restraints[dir]) free.push(size);
       return size++;
     });
   }
   const elements = design.members.map(m => createElement(m, nodes.get(m.startNodeId), nodes.get(m.endNodeId),
-    gridSize, m.type === "road" ? roadMaterial : material));
+    gridSize, ["road", "rib"].includes(m.type) ? roadMaterial : material));
   const total = elements.reduce((sum, e) => sum + e.L, 0);
   if (!Number.isFinite(total) || elements.some(e => ![e.L, e.ea, e.ei, e.unsupported].every(positive))) return numeric();
   result.totalMemberLength = total;

@@ -1,0 +1,202 @@
+[
+  {
+    "version": "ch1-v1",
+    "order": 5,
+    "inDevelopment": "아치 리브",
+    "title": "배가 지나가는 강",
+    "difficulty": 3,
+    "traffic": {
+      "lightTruck": 2
+    },
+    "budget": 370,
+    "evaluation": {
+      "marginTarget": 0.6,
+      "deflectionTargetM": 0.003
+    },
+    "background": "나룻배가 다리 아래를 오가야 해요.",
+    "request": "가운데 표시된 뱃길을 비우고 트럭을 통과시키세요.",
+    "tools": [
+      "도로",
+      "일반 부재",
+      "교각"
+    ],
+    "hint": "양쪽에서 도로 높이를 바꾸면 뱃길 위에 공간을 남길 수 있어요.",
+    "knowledge": "교량을 설계할 때에는 물 위를 지나는 배의 높이도 고려해요.",
+    "id": "ch1-5",
+    "chapter": 1,
+    "supports": [
+      {
+        "id": "N1",
+        "x": 200,
+        "y": 320,
+        "fixed": true,
+        "restraints": {
+          "x": true,
+          "y": true,
+          "rotation": false
+        }
+      },
+      {
+        "id": "N2",
+        "x": 760,
+        "y": 320,
+        "fixed": true,
+        "restraints": {
+          "x": false,
+          "y": true,
+          "rotation": false
+        }
+      }
+    ],
+    "spanM": 14,
+    "terrain": {
+      "ground": [
+        [
+          0,
+          320
+        ],
+        [
+          200,
+          320
+        ],
+        [
+          240,
+          480
+        ],
+        [
+          720,
+          480
+        ],
+        [
+          760,
+          320
+        ],
+        [
+          960,
+          320
+        ]
+      ],
+      "pierZones": [
+        [
+          246,
+          366
+        ],
+        [
+          594,
+          714
+        ]
+      ],
+      "clearances": [
+        {
+          "left": 376,
+          "right": 584,
+          "top": 306,
+          "bottom": 472,
+          "name": "선박 통과 공간"
+        }
+      ],
+      "waterY": 458
+    },
+    "approval": {
+      "connectedRoad": true,
+      "stable": true,
+      "completeTraffic": true,
+      "structuralLimit": 1,
+      "clearTerrain": true
+    }
+  },
+  {
+    "version": "ch1-v1",
+    "order": 6,
+    "inDevelopment": "타이드 아치의 타이",
+    "title": "도시의 물류를 책임져라!",
+    "difficulty": 3,
+    "traffic": {
+      "heavyTruck": 2
+    },
+    "budget": 540,
+    "evaluation": {
+      "marginTarget": 0.35,
+      "deflectionTargetM": 0.0006
+    },
+    "background": "물류 창고에서 무거운 화물을 옮겨요.",
+    "request": "대형 트럭이 연달아 지나가도 하중이 고르게 전달되게 하세요.",
+    "tools": [
+      "교각",
+      "도로",
+      "일반 부재"
+    ],
+    "hint": "트럭이 어느 지지점 사이에 있을 때 위험도가 높아지는지 확인하세요.",
+    "knowledge": "차량이 움직이면 가장 큰 힘이 생기는 위치도 바뀌어요.",
+    "id": "ch1-6",
+    "chapter": 1,
+    "supports": [
+      {
+        "id": "N1",
+        "x": 200,
+        "y": 320,
+        "fixed": true,
+        "restraints": {
+          "x": true,
+          "y": true,
+          "rotation": false
+        }
+      },
+      {
+        "id": "N2",
+        "x": 760,
+        "y": 320,
+        "fixed": true,
+        "restraints": {
+          "x": false,
+          "y": true,
+          "rotation": false
+        }
+      }
+    ],
+    "spanM": 14,
+    "terrain": {
+      "ground": [
+        [
+          0,
+          320
+        ],
+        [
+          200,
+          320
+        ],
+        [
+          240,
+          440
+        ],
+        [
+          720,
+          440
+        ],
+        [
+          760,
+          320
+        ],
+        [
+          960,
+          320
+        ]
+      ],
+      "pierZones": [
+        [
+          240,
+          720
+        ]
+      ],
+      "clearances": [],
+      "waterY": 418
+    },
+    "approval": {
+      "connectedRoad": true,
+      "stable": true,
+      "completeTraffic": true,
+      "structuralLimit": 1,
+      "clearTerrain": true
+    }
+  }
+]

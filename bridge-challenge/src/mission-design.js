@@ -13,7 +13,7 @@ import {
 } from "./bridge-geometry.js";
 import { memberSegments } from "./editor-geometry.js";
 
-export const PRICES = Object.freeze({ road: 14, truss: 5, foundation: 32, pierHeight: 8 });
+export const PRICES = Object.freeze({ road: 14, rib: 10, truss: 5, foundation: 32, pierHeight: 8 });
 export function initialDesign(mission) {
   return mission ? { nodes: structuredClone(mission.supports), members: [], piers: [] } : createDesign();
 }
@@ -88,7 +88,7 @@ export function terrainProblem(design, mission) {
     return zone && fail("clearance", `${id} 구간이 ${zone.name}에 닿아요. 표시된 공간을 비워 주세요.`, id);
   }
   for (const { member, a, b } of memberSegments(design)) {
-    const problem = clearance(a, b, memberType(member) === "road" ? 7 : 3.5, member.id);
+    const problem = clearance(a, b, memberType(member) === "road" ? 7 : member.type === "rib" ? 4.5 : 3.5, member.id);
     if (problem) return problem;
     // The bed and the member are both linear between consecutive terrain vertices.
     for (const [x, y] of terrain.ground) {

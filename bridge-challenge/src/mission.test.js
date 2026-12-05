@@ -16,7 +16,9 @@ import { MAX_COUNT, TRAFFIC } from "./traffic.js";
 import { playTraffic } from "./traffic-controls.js";
 import { buildFixture, CASES } from "../test-support/mission-designs.js";
 
-const [village, tourism, budget, valley, shipping] = MISSIONS;
+import legacySites from "../test-support/legacy-sites.json" with {type:"json"};
+const [village, tourism, budget, valley] = MISSIONS;
+const [shipping, freight] = legacySites;
 const point = (x, y) => ({ x, y });
 const run = (m, design, counts) => {
   // Preserve mechanics coverage for the archived v1 sites behind the curriculum gate.
@@ -139,7 +141,7 @@ test("valley and foundation edges reject forbidden and forged intermediate suppo
   assert.equal(terrainProblem(badBase, tourism).code, "pier_zone");
 });
 test("a weaker schedule cannot approve an unsafe deck, and failure preserves the design", () => {
-  const freight = MISSIONS[5];
+
   const d = buildFixture(freight, {}),
     original = structuredClone(d);
   const result = run(freight, d, { walker: 1 });

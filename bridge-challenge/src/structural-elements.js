@@ -9,23 +9,23 @@ export function createElement(member, a, b, gridSize, material) {
   const dy = (b.y - a.y) / gridSize;
   const L = Math.hypot(dx, dy);
   const c = dx / L, s = dy / L;
-  const road = member.type === "road";
+  const frame = member.type === "road" || member.type === "rib";
   const ea = material.elasticModulus * material.area;
   const ei = material.elasticModulus * material.momentOfInertia;
   const k = ea / L, h = ei / L, g = 6 * h / L, f = 2 * g / L;
-  const localK = road ? [
+  const localK = frame ? [
     [k, 0, 0, -k, 0, 0], [0, f, g, 0, -f, g], [0, g, 4 * h, 0, -g, 2 * h],
     [-k, 0, 0, k, 0, 0], [0, -f, -g, 0, f, -g], [0, g, 2 * h, 0, -g, 4 * h],
   ] : [[k, -k], [-k, k]];
-  const T = road ? [
+  const T = frame ? [
     [c, s, 0, 0, 0, 0], [-s, c, 0, 0, 0, 0], [0, 0, 1, 0, 0, 0],
     [0, 0, 0, c, s, 0], [0, 0, 0, -s, c, 0], [0, 0, 0, 0, 0, 1],
   ] : [[c, s, 0, 0], [0, 0, c, s]];
   // T maps global nodal motion to local motion. Symmetry gives K = Tᵀ k T.
   const axes = transpose(T);
   const stiffness = axes.map(axis => product(axes, product(localK, axis)));
-  const dofs = road ? [...a.dofs, ...b.dofs] : [...a.dofs.slice(0, 2), ...b.dofs.slice(0, 2)];
-  return { member, material, L, c, s, road, ea, ei, localK, T, axes, stiffness, dofs,
+  const dofs = frame ? [...a.dofs, ...b.dofs] : [...a.dofs.slice(0, 2), ...b.dofs.slice(0, 2)];
+  return { member, material, L, c, s, frame, ea, ei, localK, T, axes, stiffness, dofs,
     unsupported: (member.unsupportedLength ?? L * gridSize) / gridSize,
     points: [], equivalent: Array(T.length).fill(0) };
 }
@@ -46,11 +46,11 @@ export function recoverElement(e, displacement, profile = false) {
   // particular solution gives the actual deflection between mesh nodes.
   function section(t, right) {
     const x = t * e.L;
-    let axial = -ends[0], shear = e.road ? -ends[1] : 0;
-    let moment = e.road ? ends[2] + shear * x : 0;
+    let axial = -ends[0], shear = e.frame ? -ends[1] : 0;
+    let moment = e.frame ? ends[2] + shear * x : 0;
     let along = u[0] + axial * x / e.ea;
-    let normal = e.road ? u[1] + u[2] * x + (-ends[2] * x * x / 2 + ends[1] * x ** 3 / 6) / e.ei : 0;
-    let rotation = e.road ? u[2] + (-ends[2] * x + ends[1] * x * x / 2) / e.ei : 0;
+    let normal = e.frame ? u[1] + u[2] * x + (-ends[2] * x * x / 2 + ends[1] * x ** 3 / 6) / e.ei : 0;
+    let rotation = e.frame ? u[2] + (-ends[2] * x + ends[1] * x * x / 2) / e.ei : 0;
     for (const { t: at, p, q } of e.points) {
       if (at > t || (at === t && !right)) continue;
       const d = (t - at) * e.L;
@@ -62,7 +62,7 @@ export function recoverElement(e, displacement, profile = false) {
       rotation += q * d * d / (2 * e.ei);
     }
     const values = { position: t, axial, shear, moment };
-    if (e.road) Object.assign(values, { x: e.c * along - e.s * normal, y: e.s * along + e.c * normal, rotation });
+    if (e.frame) Object.assign(values, { x: e.c * along - e.s * normal, y: e.s * along + e.c * normal, rotation });
     return values;
   }
   // At an interior load the left limit precedes the right. Between loads N
@@ -77,7 +77,7 @@ export function recoverElement(e, displacement, profile = false) {
   const type = Math.abs(force) < 1e-6 ? "zero" : force > 0 ? "tension" : "compression";
   const forces = { memberId: e.member.id, force, type, length: e.L, shear: max("shear"),
     moment: max("moment"), sections, localEndForces: ends };
-  if (profile && e.road) {
+  if (profile && e.frame) {
     // Include every load cut and vertical-deflection extremum. Between cuts
     // the slope dy/dx is quadratic and the axial strain is constant.
     const cuts = [...new Set(sections.map(s => s.position))];
@@ -104,7 +104,7 @@ export function recoverElement(e, displacement, profile = false) {
   const utilization = { memberId: e.member.id, utilization: -1, limitType: "strength",
     capacity: force < 0 ? Math.min(compressive, buckling) : tensile };
   for (const { axial, moment, position } of sections) {
-    const bending = e.road ? Math.abs(moment) / m.sectionModulus : 0;
+    const bending = e.frame ? Math.abs(moment) / m.sectionModulus : 0;
     const stress = axial / m.area;
     const checks = [
       [(stress + bending) / m.allowableTensileStress, bending ? "bending_strength" : "tension_strength"],

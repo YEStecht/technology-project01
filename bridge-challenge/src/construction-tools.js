@@ -25,6 +25,7 @@ export const TOOLS = {
     role: "절점 사이에서 당기는 힘(인장)과 미는 힘(압축)을 전달하는 곧은 막대예요.",
     use: "두 절점 사이를 드래그해 부재를 연결하세요.",
   },
+  rib: { order: 5, name: "아치 리브", role: "아치의 뼈대가 눌리면서 무게를 양끝으로 전달해요.", use: "두 절점 사이를 드래그해 직선 리브를 하나씩 이어 보세요." },
   pan: {
     order: 0,
     name: "화면 이동·관찰",
@@ -37,7 +38,7 @@ export function availableTools(order) {
   return Object.keys(TOOLS).filter((id) => TOOLS[id].order <= order);
 }
 
-export const FREE_DESIGN_TOOLS = ["road", "erase", "pier", "truss"];
+export const FREE_DESIGN_TOOLS = ["road", "erase", "pier", "truss", "rib"];
 
 export function toolState(id, order, mission) {
   if (!TOOLS[id] || TOOLS[id].order > order) return "locked";
@@ -49,5 +50,6 @@ export function toolState(id, order, mission) {
 export function lockedDesignTool(design, order, mission) {
   if (design.piers?.length && toolState("pier", order, mission) !== "available") return "pier";
   if (toolState("truss", order, mission) !== "available" && design.members.some(m => memberType(m) === "truss")) return "truss";
+  if (toolState("rib", order, mission) !== "available" && design.members.some(m => memberType(m) === "rib")) return "rib";
   return null;
 }

@@ -9,10 +9,24 @@ const chapterRules = {
   structuralLimit: 1,
   clearTerrain: true,
 };
-function mission({ approval, banks, bedY, riverbed, pierZones = [], clearances = [], ...data }) {
+function mission({
+  approval,
+  rightPinned = false,
+  banks,
+  bedY,
+  riverbed,
+  pierZones = [],
+  clearances = [],
+  ...data
+}) {
   const [left, right] = banks;
   const deck = 320;
-  const supports = SUPPORTS.map((node, index) => ({ ...node, x: index ? right : left, y: deck }));
+  const supports = SUPPORTS.map((node, index) => ({
+    ...node,
+    x: index ? right : left,
+    y: deck,
+    restraints: { ...node.restraints, x: !index || rightPinned },
+  }));
   const ground = [
     [0, deck],
     [left, deck],
@@ -119,60 +133,41 @@ export const MISSIONS = [
   }),
   mission({
     order: 5,
-    inDevelopment: "아치 리브",
-    title: "배가 지나가는 강",
+    title: "바위 협곡의 아치",
+    version: "arch-v1",
     difficulty: 3,
-    banks: [200, 760],
+    allowedTools: ["road", "erase", "truss", "rib"],
+    banks: [320, 640],
     bedY: 480,
-    pierZones: [
-      [246, 366],
-      [594, 714],
-    ],
-    clearances: [
-      {
-        left: 376,
-        right: 584,
-        top: 306,
-        bottom: 472,
-        name: "선박 통과 공간",
-      },
-    ],
-    traffic: {
-      lightTruck: 2,
-    },
-    budget: 370,
-    evaluation: {
-      marginTarget: 0.6,
-      deflectionTargetM: 0.003,
-    },
-    background: "나룻배가 다리 아래를 오가야 해요.",
-    request: "가운데 표시된 뱃길을 비우고 트럭을 통과시키세요.",
-    tools: ["도로", "일반 부재", "교각"],
-    hint: "양쪽에서 도로 높이를 바꾸면 뱃길 위에 공간을 남길 수 있어요.",
-    knowledge: "교량을 설계할 때에는 물 위를 지나는 배의 높이도 고려해요.",
+    rightPinned: true,
+    traffic: { lightTruck: 1 },
+    budget: 250,
+    approval: { arch: "thrust", minForceN: 5000, verticalLimitM: 0.001 },
+    evaluation: { marginTarget: 0.88, deflectionTargetM: 0.00035 },
+    background: "양쪽 암벽에 단단한 교대가 있어요.",
+    request: "아치 리브가 눌리면서 양쪽 교대에 힘을 전달하게 하세요.",
+    tools: ["도로", "트러스 부재", "아치 리브"],
+    hint: "도로에서 리브까지 힘이 전달될 절점을 찾아보세요.",
+    knowledge: "교대가 옆으로 미는 힘을 받으면 리브가 압축으로 무게를 전달해요.",
   }),
   mission({
     order: 6,
-    inDevelopment: "타이드 아치의 타이",
-    title: "도시의 물류를 책임져라!",
-    difficulty: 3,
-    banks: [200, 760],
-    bedY: 440,
-    pierZones: [[240, 720]],
-    clearances: [],
-    traffic: {
-      heavyTruck: 2,
-    },
-    budget: 540,
-    evaluation: {
-      marginTarget: 0.35,
-      deflectionTargetM: 0.0006,
-    },
-    background: "물류 창고에서 무거운 화물을 옮겨요.",
-    request: "대형 트럭이 연달아 지나가도 하중이 고르게 전달되게 하세요.",
-    tools: ["교각", "도로", "일반 부재"],
-    hint: "트럭이 어느 지지점 사이에 있을 때 위험도가 높아지는지 확인하세요.",
-    knowledge: "차량이 움직이면 가장 큰 힘이 생기는 위치도 바뀌어요.",
+    title: "벌어지는 양끝을 잡아라",
+    version: "arch-v1",
+    difficulty: 4,
+    allowedTools: ["road", "erase", "truss", "rib"],
+    banks: [320, 640],
+    bedY: 480,
+    rightPinned: false,
+    traffic: { lightTruck: 2 },
+    budget: 300,
+    approval: { arch: "tie", spreadLimitM: 0.00065, minForceN: 5000, verticalLimitM: 0.0012 },
+    evaluation: { marginTarget: 0.85, deflectionTargetM: 0.00055 },
+    background: "오른쪽 받침은 옆으로 움직일 수 있어요.",
+    request: "트러스 부재를 타이로 연결해 아치 양끝이 벌어지는 것을 줄이세요.",
+    tools: ["도로", "트러스 부재", "아치 리브"],
+    hint: "도로와 별도로, 양끝 사이에서 당겨지는 연결을 찾아보세요.",
+    knowledge: "타이가 인장을 받아 양끝이 서로 멀어지는 것을 줄여요.",
   }),
   mission({
     order: 7,
@@ -204,6 +199,7 @@ export const MISSIONS = [
   }),
   mission({
     order: 8,
+    allowedTools: ["road", "erase", "pier", "truss"],
     title: "새로운 도시를 연결하라!",
     difficulty: 5,
     banks: [120, 840],

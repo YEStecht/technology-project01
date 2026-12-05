@@ -138,6 +138,11 @@ function renderAnalysis() {
     const label = mission.approval.loadTool === "pier" ? "최대 교각 반력" : "최대 트러스 축력 크기";
     $("#result-summary").textContent += ` · ${label} ${number(record.peakToolForceN / 1000, 2)} kN`;
   }
+  if (completed && record?.arch) {
+    const a = record.arch;
+    $("#result-summary").textContent += ` · 리브 압축 경로 ${number(a.ribN/1000,2)} kN · 최대 수평 반력 ${number(a.thrustN/1000,2)} kN · 양끝 벌어짐 ${number(a.spreadM*1000,3)} mm`;
+    if (mission.approval.arch === "tie") $("#result-summary").textContent += ` · 타이 경로 수평 인장력 ${number(a.tieN/1000,2)} kN`;
+  }
   $("#failure-reasons").replaceChildren();
   if (failed && record?.frame.active.length) {
     const sites = record.frame.active.map(v => `${trafficNames.get(v.type)} ${number(v.distance, 2)} m (${v.memberId})`);
@@ -163,11 +168,11 @@ function memberInfo(forces, utilization) {
   const b = nodeById(member.endNodeId);
   const detail = forces.get(member.id);
   const ratio = utilization.get(member.id);
-  const parts = [`${road ? "도로" : "트러스 부재"} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
+  const parts = [`${TOOLS[memberType(member)].name} 구간 ${member.id}`, `${number(memberLength(a, b) / GRID_SIZE, 2)} m`];
   if (detail && ratio) {
     const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
     parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
-    if (road) {
+    if (road || member.type === "rib") {
       parts.push(`휨 ${number(Math.abs(detail.moment) / 1000, 2)} kN·m`, `전단 ${number(Math.abs(detail.shear) / 1000, 2)} kN`);
     }
     parts.push(`위험도 ${number(Math.max(ratio.utilization, ratio.deflectionRatio ?? 0) * 100)}%`);
@@ -191,7 +196,7 @@ function renderStructure() {
     if (road) roadCount += 1;
     const force = forces.get(member.id);
     const ratio = utilization.get(member.id);
-    const classes = ["member", road ? "road" : "truss"];
+    const classes = ["member", memberType(member)];
     if (force) classes.push(`is-${force.type}`);
     if (road && force?.type === "zero" && Math.abs(force.moment) > 1e-6) classes.push("is-bending");
     if (risks.has(member.id)) classes.push("is-failed");
@@ -244,7 +249,9 @@ function renderStructure() {
     return element;
   }));
   $("#road-count").textContent = roadCount;
-  $("#member-count").textContent = design.members.length - roadCount;
+  const ribs = design.members.filter(m => m.type === "rib").length;
+  $("#rib-count").textContent = ribs;
+  $("#member-count").textContent = design.members.length - roadCount - ribs;
   $("#pier-count").textContent = design.piers.length;
   $("#total-length").textContent = number(totalLength(design) / GRID_SIZE);
   memberInfo(forces, utilization);
@@ -475,7 +482,7 @@ function finishDrag(pointer) {
     return;
   }
   edit((current) => addDesignMember(current, action.start, end.point, { ...alreadySnapped, type: action.tool }),
-    end.limited ? "허용 범위까지 그렸어요." : road ? "도로를 추가했어요." : "트러스 부재를 추가했어요.");
+    end.limited ? "허용 범위까지 그렸어요." : road ? "도로를 추가했어요." : `${TOOLS[action.tool].name} 구간을 추가했어요.`);
 }
 
 const pointers = createPointerInteraction({
@@ -505,7 +512,7 @@ svg.addEventListener("pointerdown", (event) => {
 svg.addEventListener("pointermove", (event) => {
   const pointer = readPointer(event);
   if (pointers.active) pointers.move(pointer);
-  else if (!experiment && pointer.type === "mouse" && ["road", "truss", "pier"].includes(tool)) {
+  else if (!experiment && pointer.type === "mouse" && ["road", "truss", "rib", "pier"].includes(tool)) {
     const start = tool === "road" && suggestedRoadStart();
     if (start) previewMember(start, snapPoint(pointer), tool);
     else renderSnap(snapPoint(pointer));
@@ -555,7 +562,11 @@ function showTools() {
   const ids = availableTools(progress.toolOrder).filter(id => TOOLS[id].order > 0);
   const entries = ids => ids.map(id => {
     const { name, role, use } = TOOLS[id];
-    return listItem(`${name} · ${role} ${use}`);
+    const li = listItem("");
+    const term = document.createElement("strong");
+    term.textContent = name;
+    li.append(term, ` · ${role} ${use}`);
+    return li;
   });
   const fresh = ids.filter(id => !progress.seen(id));
   $("#tool-library").replaceChildren(...entries(ids));
@@ -590,7 +601,7 @@ $("#redo-design").addEventListener("click", () => {
   updateDesign(history.redo(), "취소한 편집을 다시 적용했어요.");
 });
 $("#reset-design").addEventListener("click", () => {
-  if (!window.confirm("도로, 트러스 부재, 교각을 모두 지울까요?")) return;
+  if (!window.confirm("설치한 구조물을 모두 지울까요?")) return;
   allowFirstRoad = true;
   edit(() => ({ ok: true, design: initialDesign(mission) }), "설계를 초기화했어요.");
   showView(mission ? FIT_VIEW : BUILD_VIEW);

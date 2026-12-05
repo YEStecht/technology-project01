@@ -1,3 +1,4 @@
+import { archMonitor } from "./arch-response.js";
 import { createExperiment, EXPERIMENT } from "./traffic.js";
 import { designCost, terrainProblem } from "./mission-design.js";
 import { FREE, missionById } from "./missions.js";
@@ -51,6 +52,22 @@ export function evaluateMission(design, mission, record) {
         : "트러스 부재가 통행 하중을 충분히 전달하지 못했어요.";
     return { error: invalid(code, message) };
   }
+  if (mission.approval.arch) {
+    const arch = record.arch;
+    if (!arch || ![arch.contributionN, arch.ribN, arch.tieN, arch.spreadM, arch.thrustN].every(Number.isFinite))
+      return { error: invalid("numeric_error", "아치의 힘과 변형을 계산할 수 없어요.") };
+    function rejected(code, message) {
+      return { error: { ...invalid(code, message), analysisStatus: "completed" } };
+    }
+    if (arch.contributionN < minForceN) {
+      if (arch.ribN < minForceN) return rejected("arch_path", "양쪽 교대까지 압축이 충분히 이어지지 않았어요. 도로 하중이 리브에 전달되는 연결부를 살펴보세요.");
+      return rejected("arch_path", mission.approval.arch === "tie"
+        ? "리브가 눌릴 때 양끝을 잡는 힘이 부족해요. 타이의 인장이 한쪽 끝에서 다른 끝까지 이어지는지 보세요."
+        : "리브가 눌릴 때 교대가 옆으로 받는 힘이 부족해요. 리브 양끝의 연결을 살펴보세요.");
+    }
+    if (mission.approval.spreadLimitM && arch.spreadM > mission.approval.spreadLimitM)
+      return rejected("arch_spread", "양끝이 너무 많이 벌어졌어요. 타이의 연결을 살펴보세요.");
+  }
   const safetyMargin = 1 - use;
   const { marginTarget, deflectionTargetM } = mission.evaluation;
   const economy = points(300, (0.85 * mission.budget) / cost);
@@ -69,6 +86,7 @@ export function evaluateMission(design, mission, record) {
       safetyMargin,
       maxStructuralUse: use,
       maxDeflectionM: d,
+      ...(mission.approval.arch && { arch: { ...record.arch } }),
       ...(loadTool && { peakToolForceN: record.peakToolForceN }),
     },
   };
@@ -89,7 +107,9 @@ export function runMission(design, mission, toolOrder = mission.order) {
   if (problem) return { error: invalid(problem.code, problem.message) };
   const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order, mission);
   if (locked && toolState(locked, toolOrder, mission) === "restricted")
-    return { error: invalid("tool_restricted", `이 미션에서는 ${TOOLS[locked].name} 도구를 사용할 수 없어요.`) };
+    return {
+      error: invalid("tool_restricted", `이 미션에서는 ${TOOLS[locked].name} 도구를 사용할 수 없어요.`),
+    };
   if (locked) return { error: invalid("tool_locked", `${TOOLS[locked].name} 도구가 아직 잠겨 있어요.`) };
   const { loadTool, verticalLimitM } = mission.approval;
   const pierTops = design.piers.map((pier) => pier.topNodeId);
@@ -105,13 +125,18 @@ export function runMission(design, mission, toolOrder = mission.order) {
       }
     }
   }
-  const run = createExperiment(design, mission.traffic, { verticalLimitM, onSample: loadTool && trackForce });
+  const arch = mission.approval.arch && archMonitor(design, mission);
+  const run = createExperiment(design, mission.traffic, {
+    verticalLimitM,
+    onSample: arch ? arch.sample : loadTool && trackForce,
+  });
   if (run.error) return run;
   return {
     duration: run.duration,
     total: run.total,
     advance(until) {
       const record = run.advance(until);
+      if (arch) record.arch = { ...arch.metrics };
       if (loadTool) record.peakToolForceN = peakToolForceN;
       if (verticalLimitM && !record.frame?.result.passed && record.maxDeflection > verticalLimitM) {
         const result = record.frame.result;

@@ -53,6 +53,14 @@ export function showBrief(m, progress) {
     const force = loadTool === "pier" ? "교각 한 곳이 받치는 힘" : "트러스 부재 한 개가 당겨지거나 눌리는 힘";
     $("#mission-advice").textContent += ` 의뢰 기준은 최대 처짐 ${(verticalLimitM * 1000).toLocaleString("ko-KR")} mm 이내, 통행 중 ${force} ${minForceN / 1000} kN 이상이에요.`;
   }
+  if (m?.approval.arch) {
+    const term = document.createElement("strong");
+    term.textContent = m.approval.arch === "tie" ? "타이" : "교대";
+    $("#mission-request").append(" ",term,m.approval.arch === "tie"
+      ? "는 양끝을 잡아당기는 연결 부재예요." : "는 아치가 옆으로 미는 힘을 받는 받침이에요.");
+    $("#mission-advice").append(` 리브를 따라 양끝까지 힘이 이어져야 해요. 처짐 한도는 ${m.approval.verticalLimitM*1000} mm예요. 같은 순간에 압축 경로와 ${m.approval.arch === "tie" ? "타이 인장 경로" : "수평 반력"}가 각각 ${m.approval.minForceN/1000} kN 이상이어야 해요.`);
+    if (m.approval.spreadLimitM) $("#mission-advice").append(` 양끝 벌어짐 한도는 ${m.approval.spreadLimitM*1000} mm예요.`);
+  }
   const past = m ? progress.previous(m.id) : [];
   $("#previous-scores").hidden = !past.length;
   $("#previous-scores").textContent = past.map(s => `이전 평가 최고 ${s.total}점 (${s.version})`).join(" · ");
@@ -84,7 +92,7 @@ export function showBrief(m, progress) {
     $("#bank-signs").innerHTML = m.supports
       .map(
         (n, i) =>
-          `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${i ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
+          `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${!n.restraints.x ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
       )
       .join("");
   }

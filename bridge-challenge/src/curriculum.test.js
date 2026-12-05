@@ -43,7 +43,7 @@ test("chapter opens construction tools in order; acknowledged lessons remain ava
   assert.ok(p.seen("erase") && p.seen("road") && !p.seen("pier"));
   assert.deepEqual(availableTools(p.toolOrder), ["road", "erase", "pier", "pan"]);
   p.approve(score(MISSIONS[1]));
-  assert.deepEqual(availableTools(p.toolOrder), Object.keys(TOOLS));
+  assert.deepEqual(availableTools(p.toolOrder), Object.keys(TOOLS).filter(id => id !== "rib"));
   assert.ok(p.unlocked(MISSIONS[0].id));
   for (const t of Object.values(TOOLS)) assert.ok(t.name && t.role && t.use);
 });
@@ -56,7 +56,7 @@ test("all v1 approvals, free design and versioned bests survive migration and lo
   assert.equal(p.toolOrder, 8);
   assert.equal(p.best(MISSIONS[0].id), undefined);
   assert.deepEqual(p.previous(MISSIONS[0].id), [scores[0]]);
-  assert.deepEqual(p.best(MISSIONS[4].id), scores[4]);
+  assert.deepEqual(p.previous(MISSIONS[4].id), [scores[4]]);
   const fresh = score(MISSIONS[0]);
   assert.equal(p.approve(fresh), false);
   p = createProgress(repo);
@@ -185,7 +185,7 @@ test("v2 scores remain separate after v3 retries and developing missions preserv
   const old = MISSIONS.map((m) => score(m, m.order <= 4 ? "ch1-v2" : "ch1-v1", 280));
   const repo = memory({ schema: 2, approved: MISSIONS.map((m) => m.id), records: old, seenTools: ["truss"] });
   let p = createProgress(repo);
-  for (const m of MISSIONS.slice(4, 7)) {
+  for (const m of MISSIONS.slice(6, 7)) {
     assert.ok(p.approved(m.id) && p.unlocked(m.id) && !p.canEnter(m.id));
     assert.equal(startSession(buildFixture(m, {}), m.id).error.failureDetails[0].code, "in_development");
     assert.equal(p.approve(score(m)), false);
@@ -231,4 +231,17 @@ test("mission construction palettes stay restricted on replay while navigation a
   assert.equal(toolState("pier",1,MISSIONS[0]),"locked");
   assert.equal(toolState("pier",8,MISSIONS[0]),"restricted");
   assert.ok(Object.keys(TOOLS).every(id => toolState(id,8,null) === "available"));
+});
+
+test("old arch-site approvals keep free access and separate both new arch scores", () => {
+  const past = MISSIONS.map(m => score(m, "ch1-v1"));
+  const repo = memory({best:Object.fromEntries(past.map(s => [s.missionId,s]))});
+  let p=createProgress(repo);
+  for(const m of MISSIONS.slice(4,6)){
+    assert.ok(p.approved(m.id) && p.canEnter(m.id));
+    const fresh=startSession(buildFixture(m,CASES[m.order-1][0]),m.id).advance(Infinity).score;
+    p.approve(fresh);p=createProgress(repo);
+    assert.deepEqual(p.previous(m.id),[past[m.order-1]]);
+    assert.deepEqual(p.best(m.id),fresh);assert.ok(p.canEnter(FREE));
+  }
 });
