@@ -1,5 +1,5 @@
-import { DEFAULT_EDIT_SETTINGS, MEMBER_TYPES, memberLength, memberType, snapDesignPoint } from "./bridge-model.js";
-import { closestSegmentPoint, GEOMETRY_EPSILON } from "./bridge-geometry.js";
+import { DEFAULT_EDIT_SETTINGS, MAX_CABLE_LENGTH, MEMBER_TYPES, memberLength, memberType, snapDesignPoint } from "./bridge-model.js";
+import { closestSegmentPoint, GEOMETRY_EPSILON, segmentIntersection } from "./bridge-geometry.js";
 
 export const FIT_VIEW = Object.freeze({ x: 0, y: 0, width: 960, height: 520 });
 // Keep both banks visible while giving the initial grid more screen space.
@@ -66,11 +66,64 @@ export function editorSnap(design, raw, radius, excludeNodeId, magnet = radius, 
   };
 }
 
+// Look for an opposite anchorage above/below this point and within cable reach.
+// Clipping the segment by height also works for a sloping road.
+function reachableAnchor(point, type, anchors) {
+  const higher = type === "road" ? -1 : 1;
+  return anchors.some(({ member, a, b }) => {
+    if (member.type === type) return false;
+    const heightA = higher * (a.y - point.y);
+    const heightB = higher * (b.y - point.y);
+    if (Math.max(heightA, heightB) <= GEOMETRY_EPSILON) return false;
+    if (a.x === point.x && b.x === point.x) return false;
+    if (Math.min(heightA, heightB) <= 0) {
+      const t = heightA / (heightA - heightB);
+      const cut = { x: a.x + t * (b.x - a.x), y: point.y };
+      if (heightA <= 0) a = cut;
+      else b = cut;
+    }
+    return memberLength(point, closestSegmentPoint(a, b, point)) <= MAX_CABLE_LENGTH + GEOMETRY_EPSILON;
+  });
+}
+
 // Cable crossings are free. Only an actual deck or tower can be an anchorage.
-export function cableSnap(design, point, radius, magnet, previousId) {
-  const members = design.members.filter(m => m.type === "tower" || m.type === "road");
-  const ids = new Set(members.flatMap(m => [m.startNodeId,m.endNodeId]));
-  return editorSnap({members,nodes:design.nodes.filter(n=>ids.has(n.id))},point,radius,undefined,magnet,previousId);
+export function cableSnap(design, pointer, { start, origin = start?.point, previous, unitsPerPixel = 1 } = {}) {
+  const segments = memberSegments(design);
+  const anchors = segments.filter(s => s.member.type === "tower" || s.member.type === "road");
+  const candidates = [];
+  let nearestInvalid = Infinity;
+  for (const { member, a, b } of anchors) {
+    if (start && !start.roles.some(type => type !== member.type)) continue;
+    const projected = closestSegmentPoint(a, b, pointer);
+    const joint = memberLength(a, projected) <= memberLength(b, projected) ? a : b;
+    const point = memberLength(joint, projected) <= 6 * unitsPerPixel ? joint : projected;
+    const gap = memberLength(pointer, point);
+    let score = gap;
+    if (!start && !reachableAnchor(point, member.type, anchors)) continue;
+    if (start) {
+      const from = start.point;
+      const dx = point.x - from.x, dy = point.y - from.y;
+      const length = Math.hypot(dx, dy);
+      const gx = pointer.x - origin.x, gy = pointer.y - origin.y;
+      const cosine = (dx * gx + dy * gy) / (length * Math.hypot(gx, gy));
+      const correctHeight = member.type === "road" ? dy > 0 : dy < 0;
+      if (!correctHeight || !dx || length > MAX_CABLE_LENGTH + GEOMETRY_EPSILON ||
+          !(cosine > 0) || segments.some(s => segmentIntersection(from, point, s.a, s.b).overlap)) {
+        nearestInvalid = Math.min(nearestInvalid, memberLength(pointer, projected));
+        continue;
+      }
+      score += (1 - cosine) * Math.min(length, 40 * unitsPerPixel);
+    }
+    if (member.id === previous?.segmentId) score -= 7 * unitsPerPixel;
+    candidates.push({point, member, gap, score});
+  }
+  candidates.sort((a, b) => a.score - b.score || a.gap - b.gap);
+  const best = candidates[0];
+  // A direct hit on an invalid anchorage must not install a distant alternative.
+  if (!best || (nearestInvalid <= 3 * unitsPerPixel && best.gap > 9 * unitsPerPixel)) return null;
+  const roles = anchors.filter(s => memberLength(closestSegmentPoint(s.a, s.b, best.point), best.point) < GEOMETRY_EPSILON)
+    .map(s => s.member.type);
+  return {point: best.point, roles, target: best.point.id ? "node" : "segment", segmentId: best.member.id};
 }
 
 export function memberEnd(start, snap, type) {

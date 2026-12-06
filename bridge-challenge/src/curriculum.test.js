@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MISSIONS, FREE } from "./missions.js";
+import { MISSIONS, FREE, legacyFinalMission } from "./missions.js";
 import { createProgress } from "./mission-progress.js";
 import { availableTools, toolState, TOOLS } from "./construction-tools.js";
 import { runMission, startSession } from "./mission-experiment.js";
@@ -187,8 +187,8 @@ test("v2 scores remain separate after v3 retries and developing missions preserv
   let p = createProgress(repo);
   for (const m of MISSIONS.slice(7, 8)) {
     assert.ok(p.approved(m.id) && p.unlocked(m.id) && p.canEnter(m.id));
-    assert.equal(startSession(buildFixture(m, {}), m.id).error.failureDetails[0].code, "in_development");
-    assert.ok(startSession(buildFixture(m,CASES[7][0]),"legacy-ch1-8").advance(Infinity).score);
+    assert.equal(startSession(buildFixture(m, CASES[7][0]), m.id).advance(Infinity).score.version, "contest-v1");
+    assert.ok(startSession(buildFixture(legacyFinalMission,{piers:[4,14],panels:2}),"legacy-ch1-8").advance(Infinity).score);
     assert.equal(p.approve(score(m)), false);
   }
   for (const m of MISSIONS.slice(1, 4)) {

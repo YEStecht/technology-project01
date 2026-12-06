@@ -29,6 +29,7 @@ export function showChoices(progress, id) {
   const complete = MISSIONS.filter((m) => progress.approved(m.id)).length;
   $("#mission-progress").textContent =
     `챕터 1 · ${CHAPTER} · 승인 ${complete}/8` +
+    (progress.chapterComplete ? " · 챕터 완료 · 자유 설계 열림" : "") +
     (progress.storageError ? " · 이 기기에서 저장할 수 없어요." : "");
 }
 const originalLand = $("#landscape").innerHTML,
@@ -54,7 +55,7 @@ export function showBrief(m, progress) {
     const force = loadTool === "pier" ? "교각 한 곳이 받치는 힘" : loadTool === "cable" ? "케이블 한 줄이 도로를 위로 당기는 힘" : "트러스 부재 한 개가 당겨지거나 눌리는 힘";
     $("#mission-advice").textContent += ` 의뢰 기준은 최대 처짐 ${(verticalLimitM * 1000).toLocaleString("ko-KR")} mm 이내, 통행 중 ${force} ${minForceN / 1000} kN 이상이에요.`;
   }
-  if (m?.towerSeats) {
+  if (m?.approval.loadTool === "cable") {
     const term = document.createElement("strong");
     term.textContent = "케이블의 인장력";
     $("#mission-request").append(" ",term,"은 팽팽한 줄이 양끝을 당기는 힘이에요.");
@@ -67,6 +68,8 @@ export function showBrief(m, progress) {
     $("#mission-advice").append(` 처짐 한도 ${m.approval.verticalLimitM*1000} mm · 압축 경로와 ${m.approval.arch === "tie" ? "타이 인장력" : "교대 수평 반력"} 각각 ${m.approval.minForceN/1000} kN 이상.`);
     if (m.approval.spreadLimitM) $("#mission-advice").append(` 양끝 벌어짐 한도는 ${m.approval.spreadLimitM*1000} mm예요.`);
   }
+  if (m?.approval.verticalLimitM && !m.approval.arch && !m.approval.loadTool)
+    $("#mission-advice").append(` 처짐 한도는 ${fmt(m.approval.verticalLimitM * 1000)} mm예요.`);
   const past = m ? progress.previous(m.id) : [];
   $("#previous-scores").hidden = !past.length;
   $("#previous-scores").textContent = past.map(s => `이전 평가 최고 ${s.total}점 (${s.version})`).join(" · ");
@@ -84,10 +87,10 @@ export function showBrief(m, progress) {
       `<rect x="${a.x}" y="${waterY}" width="${b.x - a.x}" height="${520 - waterY}" fill="#8acddc"/>
       <polygon points="${bed} 960,520 0,520" fill="#c6d8b6"/><polyline points="${bed}" fill="none" stroke="#778569" stroke-width="3"/>` +
       (m.allowedTools && !m.allowedTools.includes("pier") ? [] : pierZones)
-        .map(
-          ([l, r]) =>
-            `<line x1="${l}" x2="${r}" y1="${groundAt(m, l)}" y2="${groundAt(m, r)}" stroke="#247354" stroke-width="8"/>`
-        )
+        .map(([l, r]) => {
+          const strip = [[l, groundAt(m, l)], ...ground.filter(([x]) => l < x && x < r), [r, groundAt(m, r)]];
+          return `<polyline points="${strip.map(p => p.join(",")).join(" ")}" fill="none" stroke="#247354" stroke-width="8"/>`;
+        })
         .join("") +
       clearances
         .map(

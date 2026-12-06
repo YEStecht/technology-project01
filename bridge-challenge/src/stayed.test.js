@@ -161,19 +161,19 @@ test("only designated tower footings add a clamp; cable crossings are not joints
 });
 test("typed magnetic anchors work for touch and mouse; commission rechecks tool gates", () => {
   const d = stayedDesign(m);
-  for (const radius of [10, 16]) {
+  for (const unitsPerPixel of [1, 1.5]) {
     assert.equal(
-      cableSnap(d, pt(323, 201), radius, radius).point.id,
+      cableSnap(d, pt(323, 201), {unitsPerPixel}).point.id,
       d.nodes.find((n) => n.x === 320 && n.y === 200).id,
     );
-    assert.equal(cableSnap(d, pt(457, 324), radius, radius).target, "segment");
+    assert.equal(cableSnap(d, pt(457, 324), {unitsPerPixel}).target, "segment");
   }
   for (const t of ["tower", "cable"]) {
     assert.equal(toolState(t, 6, m), "locked");
     assert.equal(toolState(t, 7, m), "available");
     assert.equal(toolState(t, 8, MISSIONS[5]), "restricted");
   }
-  for (const t of ["pier", "truss", "rib"]) assert.equal(toolState(t, 8, m), "restricted");
+  for (const t of ["pier", "truss", "rib"]) assert.equal(toolState(t, 8, m), "available");
   assert.equal(startSession(d, m.id, {}, 6).error.failureDetails[0].code, "tool_locked");
 });
 test("road-only, tower-only and decorative backstays cannot earn a score", () => {

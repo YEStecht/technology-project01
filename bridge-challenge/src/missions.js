@@ -48,6 +48,7 @@ function mission({
     approval: { ...chapterRules, ...approval },
   };
 }
+const allTools = ["road","erase","pier","truss","rib","tower","cable"];
 export const MISSIONS = [
   mission({
     order: 1,
@@ -178,7 +179,8 @@ export const MISSIONS = [
     title: "항로 위에 길을 걸다",
     version: "stay-v1",
     difficulty: 4,
-    allowedTools: ["road","erase","tower","cable"],
+    allowedTools: allTools,
+    pierZones: [[180,366],[594,780]],
     banks: [160,800],
     bedY: 440,
     towerSeats: [{x:320,y:440},{x:640,y:440}],
@@ -195,6 +197,34 @@ export const MISSIONS = [
     knowledge: "당겨진 케이블은 도로를 들어 올려요. 주탑은 눌리고, 양쪽 힘이 다르면 휘기도 해요.",
   }),
   mission({
+    order: 8,
+    title: "도시의 새로운 랜드마크",
+    version: "contest-v1",
+    allowedTools: allTools,
+    difficulty: 5,
+    banks: [120,840],
+    bedY: 440,
+    riverbed: [[200,400],[280,440],[680,440],[760,400]],
+    towerSeats: [{x:320,y:440},{x:640,y:440}],
+    archSeats: [{id:"seat-left",x:200,y:400},{id:"seat-right",x:760,y:400}],
+    pierZones: [[165,395],[565,795]],
+    clearances: [{left:414,right:546,top:370,bottom:440,name:"수변 유람선 항로"}],
+    designLimits: {nodes:64,members:96,cables:12},
+    traffic: {lightTruck:2,car:1},
+    budget: 760,
+    approval: {verticalLimitM:0.015},
+    evaluation: {marginTarget:0.8,deflectionTargetM:0.003},
+    background: "도시 시장이 수변 도시의 두 강변을 잇는 교량 설계 공모전을 열었어요.",
+    request: "유람선이 지날 공간을 남기고, 나만의 다리로 차량을 건너게 해 주세요.",
+    tools: ["해금된 모든 구조 도구"],
+    hint: "도로를 받치는 위치를 바꿔 비용과 처짐을 비교해 보세요.",
+    knowledge: "같은 강을 건너는 다리도 힘을 전달하는 길에 따라 비용과 처짐이 달라져요.",
+  }),
+];
+export const missionById = (id) => MISSIONS.find((m) => m.id === id);
+
+// v11 worker sessions may still refer to the original commission.
+export const legacyFinalMission = mission({
     order: 8,
     inDevelopment: "종합 설계",
     allowedTools: ["road", "erase", "pier", "truss"],
@@ -229,6 +259,4 @@ export const MISSIONS = [
     tools: ["도로", "교각", "일반 부재"],
     hint: "가장 위험했던 순간을 확인하고 한 곳씩 수정해 세 점수의 변화를 비교하세요.",
     knowledge: "안전한 여러 설계 중에도 비용과 통행 중 변형의 균형이 다를 수 있어요.",
-  }),
-];
-export const missionById = (id) => MISSIONS.find((m) => m.id === id);
+  });

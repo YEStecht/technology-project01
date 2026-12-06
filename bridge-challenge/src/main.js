@@ -2,7 +2,7 @@ import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
 import {
-  addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS, MAX_CABLE_LENGTH,
+  addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
@@ -39,6 +39,7 @@ let tool = "road";
 let selected = null;
 let drag = null;
 let archDraft = null;
+let hoverCable = null;
 let view = BUILD_VIEW;
 let allowFirstRoad = true;
 const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
@@ -77,7 +78,9 @@ const clientPoint = (event) => ({ x: event.clientX, y: event.clientY });
 const worldPoint = (point) => pointerPoint(svg.getScreenCTM(), point);
 const pickRadius = (pointer) => pointerRadius(svg.getScreenCTM(), pointer.type, true);
 const towerSeats = () => mission ? mission.towerSeats ?? [] : FREE_TOWER_SEATS;
-const staySnap = p => cableSnap(design,worldPoint(p),pointerRadius(svg.getScreenCTM(),p.type),nodeMagnetRadius(svg.getScreenCTM(),p.type),drag?.magnetId);
+const staySnap = (p, options) => cableSnap(design,worldPoint(p),{
+  unitsPerPixel: 1 / Math.hypot(svg.getScreenCTM().a,svg.getScreenCTM().b), ...options
+});
 const snapPoint = (pointer, point = worldPoint(pointer), excludeNodeId) =>
   editorSnap(design, point, pointerRadius(svg.getScreenCTM(), pointer.type), excludeNodeId,
     nodeMagnetRadius(svg.getScreenCTM(), pointer.type), drag?.magnetId);
@@ -314,6 +317,8 @@ function invalidateAnalysis() {
 }
 
 function updateDesign(next, label) {
+  if (drag?.tool === "cable") cancelDrag();
+  hoverCable = null;
   design = next;
   selected = null;
   invalidateAnalysis();
@@ -321,13 +326,18 @@ function updateDesign(next, label) {
   render();
 }
 
+function prepareEdit(current, perform) {
+  const next = editConnectedDesign(current, perform, mission);
+  return next.ok ? terrainProblem(next.design, mission) ?? next : next;
+}
+
 function edit(perform, label) {
+  return commitEdit(current => prepareEdit(current, perform), label);
+}
+
+function commitEdit(operation, label) {
   if (experiment) return;
-  const result = history.apply(current => {
-    const next = editConnectedDesign(current, perform, mission);
-    if (!next.ok) return next;
-    return terrainProblem(next.design, mission) ?? next;
-  });
+  const result = history.apply(operation);
   if (result.ok) updateDesign(result.design, label);
   else guide(result.message, true);
   return result.ok;
@@ -430,8 +440,9 @@ function beginDrag(pointer) {
     if (tool === "tower") {
       drag.start = towerSeats().find(p=>memberLength(p,point)<=nodeMagnetRadius(svg.getScreenCTM(),pointer.type));
     } else {
-      const snap = staySnap(pointer);
-      if (snap.target) drag.start = snap.point;
+      const snap = staySnap(pointer,{previous:pointer.type === "mouse" ? hoverCable : null});
+      drag.anchor = snap;
+      drag.start = snap?.point;
     }
     previewDrag(pointer);
     return;
@@ -473,16 +484,28 @@ function dragPoint(pointer) {
 
 function previewDrag(pointer) {
   if (drag.tool === "rib") return moveArch(pointer);
-  if (drag.tool === "tower" || drag.tool === "cable") {
+  if (drag.tool === "cable") {
+    if (!drag.anchor) return previewLayer.replaceChildren();
+    const distant = memberLength(drag.from,pointer) >= (pointer.type==="touch" ? 9 : 4);
+    const candidate = distant && staySnap(pointer,{start:drag.anchor,origin:worldPoint(drag.from),previous:drag.previewSnap});
+    const changed = candidate && (!drag.previewSnap || !samePoint(candidate.point,drag.previewSnap.point));
+    if (changed) drag.proposal = prepareEdit(design,d=>addCable(d,drag.start,candidate.point));
+    if (!candidate) drag.proposal = null;
+    drag.previewSnap = candidate;
+    const parts = [circle(drag.start,8,"snap-marker attached")];
+    if (candidate && drag.proposal?.ok) {
+      parts.unshift(line(drag.start,candidate.point,"preview cable attached"));
+      parts.push(circle(candidate.point,9,"snap-marker attached"));
+    }
+    previewLayer.replaceChildren(...parts);
+    return;
+  }
+  if (drag.tool === "tower") {
     if (!drag.start) return previewLayer.replaceChildren();
-    const snap = drag.tool === "tower" ?
-      {point:{x:drag.start.x,y:Math.max(GRID_SIZE,Math.round(worldPoint(pointer).y/GRID_SIZE)*GRID_SIZE)}} : staySnap(pointer);
-    drag.previewSnap = snap;
-    drag.magnetId = snap.point.id;
-    const end = snap.point;
-    const invalid = drag.tool === "tower" ? end.y>=drag.start.y : !snap.target || memberLength(drag.start,end)>MAX_CABLE_LENGTH;
-    previewLayer.replaceChildren(line(drag.start,end,`preview ${drag.tool}${invalid ? " invalid" : ""}`),
-      circle(drag.start,8,"snap-marker attached"),circle(end,9,snap.target ? "snap-marker attached":"snap-marker"));
+    const end = {x:drag.start.x,y:Math.max(GRID_SIZE,Math.round(worldPoint(pointer).y/GRID_SIZE)*GRID_SIZE)};
+    drag.previewSnap = {point:end};
+    previewLayer.replaceChildren(line(drag.start,end,`preview tower${end.y>=drag.start.y ? " invalid" : ""}`),
+      circle(drag.start,8,"snap-marker attached"),circle(end,9,"snap-marker"));
     return;
   }
   if (drag.tool === "pan") {
@@ -567,16 +590,18 @@ function finishDrag(pointer) {
     if (target) erase(target);
     return;
   }
-  if (action.tool === "tower" || action.tool === "cable") {
+  if (action.tool === "cable") {
+    cancelDrag();
+    if (!canUse("cable")) return;
+    if (!action.proposal?.ok || memberLength(action.from,pointer)<(pointer.type==="touch" ? 9 : 4))
+      return guide(action.proposal?.message ?? TOOLS.cable.use,true);
+    return commitEdit(()=>action.proposal,"케이블을 연결했어요.");
+  }
+  if (action.tool === "tower") {
     previewDrag(pointer);
     cancelDrag();
-    if (!canUse(action.tool)) return;
-    if (!moved || !action.start || (action.tool==="cable" && !action.previewSnap?.target))
-      return guide(TOOLS[action.tool].use,true);
-    const end = action.previewSnap.point;
-    if (action.tool === "tower") edit(d=>addTower(d,action.start,end,towerSeats()),"주탑을 세웠어요.");
-    else edit(d=>addCable(d,action.start,end),"케이블을 연결했어요.");
-    return;
+    if (!canUse("tower") || !moved || !action.start) return guide(TOOLS.tower.use,true);
+    return edit(d=>addTower(d,action.start,action.previewSnap.point,towerSeats()),"주탑을 세웠어요.");
   }
   const snapped = action.previewSnap;
   cancelDrag();
@@ -629,6 +654,11 @@ svg.addEventListener("pointerdown", (event) => {
 svg.addEventListener("pointermove", (event) => {
   const pointer = readPointer(event);
   if (pointers.active) pointers.move(pointer);
+  else if (!experiment && pointer.type === "mouse" && tool === "cable" && canUse(tool)) {
+    const anchor = staySnap(pointer,{previous:hoverCable});
+    hoverCable = anchor;
+    previewLayer.replaceChildren(...(anchor ? [circle(anchor.point,9,"snap-marker attached")] : []));
+  }
   else if (!experiment && pointer.type === "mouse" && ["road", "truss", "rib", "pier"].includes(tool)) {
     const start = tool === "road" && suggestedRoadStart();
     if (tool === "rib") archPreview(archSnap(pointer).point);
@@ -636,7 +666,7 @@ svg.addEventListener("pointermove", (event) => {
     else renderSnap(snapPoint(pointer));
   }
 });
-svg.addEventListener("pointerleave", () => { if (!pointers.active) { if (archDraft) archPreview(); else cancelDrag(); } });
+svg.addEventListener("pointerleave", () => { if (!pointers.active) { hoverCable = null; if (archDraft) archPreview(); else cancelDrag(); } });
 svg.addEventListener("pointerup", (event) => pointers.end(readPointer(event)));
 svg.addEventListener("pointercancel", (event) => pointers.end(readPointer(event), true));
 svg.addEventListener("lostpointercapture", (event) => pointers.end(readPointer(event), true));
@@ -659,6 +689,7 @@ function setTool(next) {
   if (experiment || !canUse(next)) return;
   pointers.reset();
   selected = null;
+  hoverCable = null;
   tool = next;
   svg.dataset.activeTool = next;
   document.querySelectorAll("button[data-tool]").forEach((button) => {
@@ -803,7 +834,9 @@ $("#run-analysis").onclick = () => {
       experiment.phase = "finished";
       svg.classList.remove("in-transit");
       if (record.score) {
-        experiment.first = progress.approve(record.score);
+        const approval = progress.recordApproval(record.score);
+        experiment.first = approval.firstApproval;
+        experiment.firstChapterCompletion = approval.firstChapterCompletion;
         showTools();
         showChoices(progress, mission.id);
         showBrief(mission, progress);
@@ -826,7 +859,7 @@ $("#run-analysis").onclick = () => {
     guide(error.failureReasons[0], true);
     render();
     hintVisibility.close();
-  }, mission?.inDevelopment && progress.canEnter(mission.id) ? "legacy-ch1-8" : mission?.id ?? FREE, progress.toolOrder);
+  }, mission?.id ?? FREE, progress.toolOrder);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());

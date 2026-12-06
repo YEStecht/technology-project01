@@ -1,7 +1,7 @@
 import { archMonitor } from "./arch-response.js";
 import { createExperiment, EXPERIMENT } from "./traffic.js";
 import { designCost, terrainProblem } from "./mission-design.js";
-import { FREE, missionById } from "./missions.js";
+import { FREE, missionById, legacyFinalMission } from "./missions.js";
 import { findRoadPath, memberType } from "./bridge-model.js";
 
 import { lockedDesignTool, toolState, TOOLS } from "./construction-tools.js";
@@ -96,7 +96,7 @@ export function evaluateMission(design, mission, record) {
 // Resolve the fixed schedule inside the worker, independently of the editor's controls.
 export function startSession(design, modeId, freeCounts, toolOrder) {
   if (modeId === FREE) return createExperiment(design, freeCounts);
-  const mission = missionById(modeId) ?? (modeId === "legacy-ch1-8" ? missionById("ch1-8") : undefined);
+  const mission = missionById(modeId) ?? (modeId === "legacy-ch1-8" ? legacyFinalMission : undefined);
   if (!mission) return { error: invalid("mission_invalid", "미션을 다시 선택해 주세요.") };
   if (mission.inDevelopment && modeId !== "legacy-ch1-8")
     return { error: invalid("in_development", "이 미션의 건설 도구는 개발 중이에요.") };

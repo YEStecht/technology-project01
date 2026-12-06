@@ -1,4 +1,5 @@
 // Development fixtures use the same construction operations as pointer edits.
+import { contestDesign } from "./contest-designs.js";
 import { stayedDesign } from "./stayed-design.js";
 import { addArch, addDesignMember, addPier, GRID_SIZE } from "../src/bridge-model.js";
 import { initialDesign, groundAt } from "../src/mission-design.js";
@@ -15,14 +16,12 @@ export const CASES = [
     { archRise: 4, shoulders: true, tie: true },
   ],
   [{ stayed: {height:2} }, { stayed: {height:3,stays:[[0,440],[1,520],[0,240],[1,720],[0,480],[1,480]]} }],
-  [
-    { piers: [4, 14], panels: 2 },
-    { piers: [4, 14], panels: 3 },
-  ],
+  ["girder", "truss", "arch", "stayed", "mixed"].map(contest => ({contest})),
 ];
 export function buildFixture(
   m,
   {
+    contest,
     stayed,
     piers = [],
     panels = 0,
@@ -37,6 +36,7 @@ export function buildFixture(
     tie = false,
   }
 ) {
+  if (contest) return contestDesign(m,contest);
   if (stayed) return stayedDesign(m,stayed);
   let design = initialDesign(m);
   const deck = (i) => ({

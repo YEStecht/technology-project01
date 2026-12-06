@@ -33,7 +33,7 @@ export function createProgress(repository) {
   const approved = new Set(),
     seenTools = new Set(),
     records = new Map();
-  let storageError = false, legacyFinalUnlocked = false;
+  let storageError = false;
 
   function keep(m, score) {
     const versions = records.get(m.id) ?? new Map();
@@ -57,10 +57,6 @@ export function createProgress(repository) {
         approved.add(m.id);
         scores.forEach((score) => keep(m, score));
       }
-      if (saved.legacyFinalUnlocked || approved.has("ch1-8") || records.get("ch1-7")?.has("ch1-v1") ||
-          (saved.schema !== 3 && savedApprovals.includes("ch1-7") && !records.get("ch1-7")?.has("stay-v1"))) {
-        legacyFinalUnlocked = true;
-      }
       if (Array.isArray(saved.seenTools)) saved.seenTools.forEach((id) => seenTools.add(id));
     } catch {
       storageError = true;
@@ -69,8 +65,7 @@ export function createProgress(repository) {
   function save() {
     try {
       repository.save({
-        schema: 3,
-        legacyFinalUnlocked,
+        schema: 4,
         approved: [...approved],
         seenTools: [...seenTools],
         records: [...records.values()].flatMap((versions) => [...versions.values()]),
@@ -83,16 +78,29 @@ export function createProgress(repository) {
   restore();
 
   function unlocked(id) {
-    if (id === FREE) return approved.has(MISSIONS.at(-1).id);
+    if (id === FREE) return chapterComplete();
     const i = MISSIONS.findIndex((m) => m.id === id);
     return i === 0 || (i > 0 && approved.has(MISSIONS[i - 1].id));
   }
-  function legacyFinal(id) {
-    return id === "ch1-8" && legacyFinalUnlocked;
+  // Contiguous restored approvals are also the completion record for older saves.
+  const chapterComplete = () => MISSIONS.every(m=>approved.has(m.id));
+  function recordApproval(score) {
+    restore();
+    const before = chapterComplete();
+    const m = MISSIONS.find(m=>m.id===score?.missionId);
+    let firstApproval = false;
+    if (m && !m.inDevelopment && unlocked(m.id) && validScore(score,m) && score.version===m.version) {
+      firstApproval = !approved.has(m.id);
+      approved.add(m.id);
+      keep(m,score);
+      save();
+    }
+    const complete = chapterComplete();
+    return {firstApproval, chapterComplete:complete, firstChapterCompletion:!before && complete};
   }
   return {
     unlocked,
-    canEnter: (id) => unlocked(id) && (!MISSIONS.find(m => m.id === id)?.inDevelopment || legacyFinal(id)),
+    canEnter: (id) => unlocked(id) && !MISSIONS.find(m => m.id === id)?.inDevelopment,
     approved: (id) => approved.has(id),
     best: (id) => records.get(id)?.get(MISSIONS.find((m) => m.id === id)?.version),
     previous: (id) =>
@@ -111,15 +119,8 @@ export function createProgress(repository) {
     get storageError() {
       return storageError;
     },
-    approve(score) {
-      restore();
-      const m = MISSIONS.find((m) => m.id === score?.missionId);
-      if (!m || (m.inDevelopment && !legacyFinal(m.id)) || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
-      const first = !approved.has(m.id);
-      approved.add(m.id);
-      keep(m, score);
-      save();
-      return first;
-    },
+    get chapterComplete() { return chapterComplete(); },
+    recordApproval,
+    approve(score) { return recordApproval(score).firstApproval; },
   };
 }
