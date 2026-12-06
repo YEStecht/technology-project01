@@ -26,6 +26,8 @@ export const TOOLS = {
     use: "두 절점 사이를 드래그해 부재를 연결하세요.",
   },
   rib: { order: 5, name: "아치 리브", role: "아치의 뼈대가 눌리면서 무게를 양끝으로 전달해요.", use: "시작점과 끝점을 누르고 가운데 점을 위아래로 끌었다 놓으세요. 도로와 아치 사이가 자동으로 연결돼요." },
+  tower: {order:7, name:"주탑", role:"케이블이 당기는 힘을 받아 기초로 전달하는 기둥이에요.", use:"표시된 기초에서 위로 끌어 높이를 정하세요."},
+  cable: {order:7, name:"케이블", role:"팽팽할 때 인장력으로 도로를 들어 올려요.", use:"주탑 위쪽과 도로 사이를 비스듬히 드래그하세요."},
   pan: {
     order: 0,
     name: "화면 이동·관찰",
@@ -38,7 +40,7 @@ export function availableTools(order) {
   return Object.keys(TOOLS).filter((id) => TOOLS[id].order <= order);
 }
 
-export const FREE_DESIGN_TOOLS = ["road", "erase", "pier", "truss", "rib"];
+export const FREE_DESIGN_TOOLS = ["road", "erase", "pier", "truss", "rib", "tower", "cable"];
 
 export function toolState(id, order, mission) {
   if (!TOOLS[id] || TOOLS[id].order > order) return "locked";
@@ -53,5 +55,8 @@ export function lockedDesignTool(design, order, mission) {
   const accepted = trussAccess === "available" || (trussAccess === "restricted" && mission?.acceptExistingTruss);
   if (!accepted && design.members.some(m => memberType(m) === "truss")) return "truss";
   if (toolState("rib", order, mission) !== "available" && design.members.some(m => memberType(m) === "rib")) return "rib";
+  for (const id of ["tower","cable"]) {
+    if (toolState(id,order,mission)!=="available" && design.members.some(m=>m.type===id)) return id;
+  }
   return null;
 }

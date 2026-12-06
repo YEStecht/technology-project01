@@ -45,10 +45,11 @@ export function evaluateMission(design, mission, record) {
     return { error: invalid("deflection", "도로가 기준보다 크게 처졌어요.") };
   const { loadTool, minForceN } = mission.approval;
   if (loadTool && !(Number.isFinite(record.peakToolForceN) && record.peakToolForceN >= minForceN)) {
-    const code = loadTool === "pier" ? "pier_load" : "truss_load";
+    const code = loadTool + "_load";
     const message =
       loadTool === "pier"
         ? "교각이 통행 하중을 충분히 받지 못했어요."
+         : loadTool === "cable" ? "케이블이 통행 도로를 충분히 들어 올리지 못했어요. 연결 위치와 각도를 살펴보세요."
         : "트러스 부재가 통행 하중을 충분히 전달하지 못했어요.";
     return { error: invalid(code, message) };
   }
@@ -95,14 +96,15 @@ export function evaluateMission(design, mission, record) {
 // Resolve the fixed schedule inside the worker, independently of the editor's controls.
 export function startSession(design, modeId, freeCounts, toolOrder) {
   if (modeId === FREE) return createExperiment(design, freeCounts);
-  const mission = missionById(modeId);
+  const mission = missionById(modeId) ?? (modeId === "legacy-ch1-8" ? missionById("ch1-8") : undefined);
   if (!mission) return { error: invalid("mission_invalid", "미션을 다시 선택해 주세요.") };
-  if (mission.inDevelopment)
+  if (mission.inDevelopment && modeId !== "legacy-ch1-8")
     return { error: invalid("in_development", "이 미션의 건설 도구는 개발 중이에요.") };
   return runMission(design, mission, toolOrder);
 }
 
 export function runMission(design, mission, toolOrder = mission.order) {
+  if (mission.towerSeats && !findRoadPath(design)) return {error:invalid("road_disconnected","양쪽 둑 사이에 도로를 먼저 연결하세요.")};
   const problem = terrainProblem(design, mission);
   if (problem) return { error: invalid(problem.code, problem.message) };
   const locked = lockedDesignTool(design, Number.isInteger(toolOrder) ? toolOrder : mission.order, mission);
@@ -114,11 +116,25 @@ export function runMission(design, mission, toolOrder = mission.order) {
   const { loadTool, verticalLimitM } = mission.approval;
   const pierTops = design.piers.map((pier) => pier.topNodeId);
   const trusses = new Set(design.members.filter((m) => memberType(m) === "truss").map((m) => m.id));
+  const riseFactors = new Map();
+  if (loadTool === "cable") {
+    const route = new Set(findRoadPath(design)?.nodeIds);
+    const nodes = new Map(design.nodes.map(n=>[n.id,n]));
+    for (const m of design.members.filter(m=>m.type==="cable" && route.has(m.endNodeId))) {
+      const a=nodes.get(m.startNodeId), b=nodes.get(m.endNodeId);
+      if (b.restraints?.y) continue;
+      riseFactors.set(m.id,(b.y-a.y)/Math.hypot(a.x-b.x,a.y-b.y));
+    }
+  }
   let peakToolForceN = 0;
   function trackForce(result) {
     if (loadTool === "pier") {
       // Screen y increases downward. Only an upward bearing reaction supports traffic.
       for (const id of pierTops) peakToolForceN = Math.max(peakToolForceN, -result.reactions[id].y);
+    } else if (loadTool === "cable") {
+      for (const f of result.memberForces) {
+        if (riseFactors.has(f.memberId)) peakToolForceN = Math.max(peakToolForceN,f.force*riseFactors.get(f.memberId));
+      }
     } else {
       for (const member of result.memberForces) {
         if (trusses.has(member.memberId)) peakToolForceN = Math.max(peakToolForceN, Math.abs(member.force));

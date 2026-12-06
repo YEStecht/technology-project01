@@ -2,11 +2,11 @@ import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
 import {
-  addDesignMember, addPier, createEditHistory,
+  addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS, MAX_CABLE_LENGTH,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
-  BUILD_VIEW, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
+  BUILD_VIEW, cableSnap, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
 } from "./editor-geometry.js";
 import { createPointerInteraction, eraserTap, pinchGeometry } from "./editor-pointers.js";
 import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
@@ -76,6 +76,8 @@ const number = (value, digits = 1) => Number(value.toFixed(digits)).toString();
 const clientPoint = (event) => ({ x: event.clientX, y: event.clientY });
 const worldPoint = (point) => pointerPoint(svg.getScreenCTM(), point);
 const pickRadius = (pointer) => pointerRadius(svg.getScreenCTM(), pointer.type, true);
+const towerSeats = () => mission ? mission.towerSeats ?? [] : FREE_TOWER_SEATS;
+const staySnap = p => cableSnap(design,worldPoint(p),pointerRadius(svg.getScreenCTM(),p.type),nodeMagnetRadius(svg.getScreenCTM(),p.type),drag?.magnetId);
 const snapPoint = (pointer, point = worldPoint(pointer), excludeNodeId) =>
   editorSnap(design, point, pointerRadius(svg.getScreenCTM(), pointer.type), excludeNodeId,
     nodeMagnetRadius(svg.getScreenCTM(), pointer.type), drag?.magnetId);
@@ -138,7 +140,7 @@ function renderAnalysis() {
     ? `${status} 최대 위험도 ${number(record.maxRisk * 100)}% · 최대 수직 변형 ${number(record.maxDeflection * 1000, 2)} mm`
     : status;
   if (completed && Number.isFinite(record?.peakToolForceN)) {
-    const label = mission.approval.loadTool === "pier" ? "최대 교각 반력" : "최대 트러스 축력 크기";
+    const label = mission.approval.loadTool === "pier" ? "최대 교각 반력" : mission.approval.loadTool === "cable" ? "케이블 한 줄이 도로를 든 힘" : "최대 트러스 축력 크기";
     $("#result-summary").textContent += ` · ${label} ${number(record.peakToolForceN / 1000, 2)} kN`;
   }
   if (completed && record?.arch) {
@@ -175,7 +177,8 @@ function memberInfo(forces, utilization) {
   if (detail && ratio) {
     const forceLabel = { tension: "인장", compression: "압축", zero: "축력 거의 없음" };
     parts.push(`${forceLabel[detail.type]} ${number(Math.abs(detail.force) / 1000, 2)} kN`);
-    if (road || member.type === "rib") {
+    if (detail.slack) parts.push("이완");
+    if (road || member.type === "rib" || member.type === "tower") {
       parts.push(`휨 ${number(Math.abs(detail.moment) / 1000, 2)} kN·m`, `전단 ${number(Math.abs(detail.shear) / 1000, 2)} kN`);
     }
     parts.push(`위험도 ${number(Math.max(ratio.utilization, ratio.deflectionRatio ?? 0) * 100)}%`);
@@ -212,6 +215,11 @@ function renderStructure() {
       force?.profile?.find(p => p.position === 0.5) ?? { x: ((motion[from.id]?.x ?? 0) + (motion[to.id]?.x ?? 0)) / 2,
         y: ((motion[from.id]?.y ?? 0) + (motion[to.id]?.y ?? 0)) / 2 });
     let shape = path;
+    if (force?.slack) {
+      const sag = Math.min(6, memberLength(a,b)*0.025);
+      shape = `M${a.x} ${a.y}Q${center.x} ${center.y+sag} ${b.x} ${b.y}`;
+      classes.push("is-slack");
+    }
     if (failed && ratio?.code === "buckling" && ratio.utilization > 1) {
       const length = memberLength(a, b);
       shape = `M${a.x} ${a.y}Q${center.x - 14 * (b.y - a.y) / length} ${center.y + 14 * (b.x - a.x) / length} ${b.x} ${b.y}`;
@@ -296,7 +304,7 @@ function render() {
   });
   inventory.lock(locked || Boolean(mission));
   showCost(design, mission);
-  showScore(experiment?.record?.score, experiment?.first, mission);
+  showScore(experiment?.record?.score, experiment?.first, mission, progress);
   renderAnalysis();
 }
 
@@ -418,13 +426,23 @@ function beginDrag(pointer) {
     moveArch(pointer);
     return;
   }
+  if (tool === "tower" || tool === "cable") {
+    if (tool === "tower") {
+      drag.start = towerSeats().find(p=>memberLength(p,point)<=nodeMagnetRadius(svg.getScreenCTM(),pointer.type));
+    } else {
+      const snap = staySnap(pointer);
+      if (snap.target) drag.start = snap.point;
+    }
+    previewDrag(pointer);
+    return;
+  }
   if (tool === "erase" || pointer.warning) {
     drag.target = pointer.warning ? { kind: "member", id: pointer.warning } : hitDesign(design, point, pickRadius(pointer));
     if (tool === "erase") drag.tap = eraserTap(pointer, drag.target);
     if (drag.target?.kind === "member") {
       const segment = memberSegments(design).find(({ member }) => member.id === drag.target.id);
-      const group = segment.member.archId;
-      const targets = group ? memberSegments(design).filter(s=>s.member.archId===group) : [segment];
+      const group = segment.member.archId ?? segment.member.towerBaseId;
+      const targets = group ? memberSegments(design).filter(s=>(s.member.archId ?? s.member.towerBaseId)===group) : [segment];
       previewLayer.replaceChildren(...targets.map(s=>line(s.a,s.b,"selection-outline")));
     } else if (drag.target?.kind === "pier") {
       const pier = design.piers.find(({ id }) => id === drag.target.id);
@@ -455,6 +473,18 @@ function dragPoint(pointer) {
 
 function previewDrag(pointer) {
   if (drag.tool === "rib") return moveArch(pointer);
+  if (drag.tool === "tower" || drag.tool === "cable") {
+    if (!drag.start) return previewLayer.replaceChildren();
+    const snap = drag.tool === "tower" ?
+      {point:{x:drag.start.x,y:Math.max(GRID_SIZE,Math.round(worldPoint(pointer).y/GRID_SIZE)*GRID_SIZE)}} : staySnap(pointer);
+    drag.previewSnap = snap;
+    drag.magnetId = snap.point.id;
+    const end = snap.point;
+    const invalid = drag.tool === "tower" ? end.y>=drag.start.y : !snap.target || memberLength(drag.start,end)>MAX_CABLE_LENGTH;
+    previewLayer.replaceChildren(line(drag.start,end,`preview ${drag.tool}${invalid ? " invalid" : ""}`),
+      circle(drag.start,8,"snap-marker attached"),circle(end,9,snap.target ? "snap-marker attached":"snap-marker"));
+    return;
+  }
   if (drag.tool === "pan") {
     showView(moveView(view, worldPoint(drag.previous), worldPoint(pointer)));
     drag.previous = pointer;
@@ -535,6 +565,17 @@ function finishDrag(pointer) {
     const target = action.tap.released(pointer, sameArch ? action.target : hit);
     cancelDrag();
     if (target) erase(target);
+    return;
+  }
+  if (action.tool === "tower" || action.tool === "cable") {
+    previewDrag(pointer);
+    cancelDrag();
+    if (!canUse(action.tool)) return;
+    if (!moved || !action.start || (action.tool==="cable" && !action.previewSnap?.target))
+      return guide(TOOLS[action.tool].use,true);
+    const end = action.previewSnap.point;
+    if (action.tool === "tower") edit(d=>addTower(d,action.start,end,towerSeats()),"주탑을 세웠어요.");
+    else edit(d=>addCable(d,action.start,end),"케이블을 연결했어요.");
     return;
   }
   const snapped = action.previewSnap;
@@ -785,7 +826,7 @@ $("#run-analysis").onclick = () => {
     guide(error.failureReasons[0], true);
     render();
     hintVisibility.close();
-  }, mission?.id ?? FREE, progress.toolOrder);
+  }, mission?.inDevelopment && progress.canEnter(mission.id) ? "legacy-ch1-8" : mission?.id ?? FREE, progress.toolOrder);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
 $("#show-hint").addEventListener("click", () => hintVisibility.reopen());

@@ -166,6 +166,10 @@ button:disabled {
   stroke-linecap: round;
 }
 .member.truss { stroke: #277eb0; stroke-width: 7; }
+.member.tower, .preview.tower { stroke: #655c50; stroke-width: 11; }
+.member.cable, .preview.cable { stroke: #476a7b; stroke-width: 4; }
+.member.cable.is-slack { stroke: #73838c; }
+.preview.invalid { stroke: #ad4944; }
 .member.rib, .preview.rib { stroke: #80552c; stroke-width: 9; }
 .member.road { stroke: #344e62; stroke-width: 14; }
 .member.is-tension { stroke: #1870da; }

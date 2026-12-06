@@ -1,5 +1,5 @@
 import { GRID_SIZE, connectedNodeIds, memberType, nodeRestraints } from "./bridge-model.js";
-import { addRoadLoad, createElement, dot, recoverElement } from "./structural-elements.js";
+import { addRoadLoad, createElement, isFrame, dot, recoverElement } from "./structural-elements.js";
 
 export const MATERIAL = Object.freeze({
   elasticModulus: 200e9,
@@ -79,7 +79,7 @@ function factor(matrix) {
 // A zero-energy motion has zero axial extension. A frame must also rotate
 // rigidly: both end rotations equal its transverse chord slope. Check these
 // geometric constraints independently of E, A and I when a pivot is doubtful.
-function hasMechanism(elements, free) {
+function mechanismModes(elements, free) {
   const rows = [];
   for (const { frame, axes, L, dofs } of elements) {
     const modes = frame ? [[-1, 0, 0, 1, 0, 0], [0, 1, L, 0, -1, 0], [0, 0, 1, 0, 0, -1]] : [[-1, 1]];
@@ -88,21 +88,33 @@ function hasMechanism(elements, free) {
       rows.push(free.map(d => coefficients.get(d) ?? 0));
     }
   }
-  let rank = 0;
+  const pivots = [], nullColumns = [];
   for (let col = 0; col < free.length; col++) {
+    const rank = pivots.length;
     let pivot = rank;
     for (let i = rank + 1; i < rows.length; i++) {
       if (Math.abs(rows[i][col]) > Math.abs(rows[pivot][col])) pivot = i;
     }
-    if (!rows[pivot] || Math.abs(rows[pivot][col]) <= 32 * Number.EPSILON * free.length) return true;
+    if (!rows[pivot] || Math.abs(rows[pivot][col]) <= 32 * Number.EPSILON * free.length) {
+      nullColumns.push(col);
+      continue;
+    }
     [rows[pivot], rows[rank]] = [rows[rank], rows[pivot]];
     for (let i = rank + 1; i < rows.length; i++) {
       const factor = rows[i][col] / rows[rank][col];
       for (let j = col; j < free.length; j++) rows[i][j] -= factor * rows[rank][j];
     }
-    rank++;
+    pivots.push(col);
   }
-  return false;
+  return nullColumns.map(col => {
+    const mode = Array(free.length).fill(0);
+    mode[col] = 1;
+    for (let i=pivots.length-1; i>=0; i--) {
+      const j=pivots[i];
+      mode[j] = -dot(rows[i],mode)/rows[i][j];
+    }
+    return mode;
+  });
 }
 
 const positive = v => Number.isFinite(v) && v > 0;
@@ -176,8 +188,112 @@ function recoverNodalResults(nodes, gridSize, K, rhs, displacement) {
   return { reactions: Object.fromEntries(reactions), displacements: Object.fromEntries(displacements), balance, residuals };
 }
 
+const CABLE_TOLERANCE_N = 1e-5;
+
+function extension(e, motion) {
+  const [ax, ay, bx, by] = e.dofs;
+  return e.c * (motion[bx] - motion[ax]) + e.s * (motion[by] - motion[ay]);
+}
+
+function prepareEquilibrium(elements, size, free, maxCableIterations) {
+  const cables = elements.filter((e) => e.member.type === "cable");
+  // Cached factorizations share the original DOF numbering, even for a slack stay.
+  const cache = new Map();
+  function system(inactive) {
+    const key = cables.map((e) => (inactive.has(e) ? "0" : "1")).join("");
+    if (cache.has(key)) return cache.get(key);
+    const active = elements.filter((e) => !inactive.has(e));
+    const K = Array.from({ length: size }, () => Array(size).fill(0));
+    for (const e of active) {
+      for (const [i, row] of e.dofs.entries()) {
+        for (const [j, col] of e.dofs.entries()) K[row][col] += e.stiffness[i][j];
+      }
+    }
+    if (!finiteResult(K)) throw Error("numeric");
+    let solve;
+    try {
+      solve = factor(free.map((r) => free.map((c) => K[r][c])));
+    } catch (error) {
+      if (error.message !== "numeric") {
+        const modes = mechanismModes(active, free);
+        if (modes.length) throw Object.assign(Error("mechanism"), { modes });
+      }
+      throw Error("numeric");
+    }
+    const value = { K, solve };
+    if (cache.size >= 8) cache.delete(cache.keys().next().value);
+    cache.set(key, value);
+    return value;
+  }
+  let lastInactive = new Set();
+  return function equilibrium(rhs) {
+    const inactive = new Set(lastInactive),
+      seen = new Set();
+    let warmStart = inactive.size > 0;
+    let displacement, K;
+    for (;;) {
+      const mask = cables.map((e) => (inactive.has(e) ? "0" : "1")).join("");
+      if (seen.has(mask) || (cables.length && seen.size >= maxCableIterations)) {
+        if (!warmStart) return { error: "nonconverged" };
+        inactive.clear();
+        seen.clear();
+        warmStart = false;
+        continue;
+      }
+      seen.add(mask);
+      let solve;
+      try {
+        ({ K, solve } = system(inactive));
+      } catch (error) {
+        if (error.message !== "mechanism") return { error: "numeric_error" };
+        if (warmStart) {
+          inactive.clear();
+          seen.clear();
+          warmStart = false;
+          continue;
+        }
+        if (!inactive.size) return { error: "unstable" };
+        // Certify a free motion that does not stretch any inactive stay.
+        // Work by the applied load along that motion must be nonnegative.
+        for (const mode of error.modes) {
+          for (const sign of [-1, 1]) {
+            const motion = Array(size).fill(0);
+            free.forEach((d, i) => {
+              motion[d] = sign * mode[i];
+            });
+            const stretches = [...inactive].some((e) => extension(e, motion) > 1e-10);
+            if (!stretches && dot(rhs, motion) >= 0) return { error: "unstable" };
+          }
+        }
+        return { error: "nonconverged" };
+      }
+      const solution = solve(free.map((i) => rhs[i]));
+      displacement = Array(size).fill(0);
+      free.forEach((d, i) => {
+        displacement[d] = solution[i];
+      });
+      if (!solution.every(Number.isFinite)) return { error: "numeric_error" };
+      let pivot,
+        largest = CABLE_TOLERANCE_N; // N, complementarity tolerance used in 6-1A
+      for (const e of cables) {
+        const trial = (e.ea / e.L) * extension(e, displacement);
+        if (!Number.isFinite(trial)) return { error: "numeric_error" };
+        const violation = inactive.has(e) ? trial : -trial;
+        if (violation > largest) {
+          largest = violation;
+          pivot = e;
+        }
+      }
+      if (!pivot) break;
+      if (!inactive.delete(pivot)) inactive.add(pivot);
+    }
+    lastInactive = inactive;
+    return { K, displacement, inactive };
+  };
+}
+
 function prepare(design, { loadN, gridSize = GRID_SIZE,
-  material = MATERIAL, roadMaterial = ROAD_MATERIAL } = {}) {
+  material = MATERIAL, roadMaterial = ROAD_MATERIAL, maxCableIterations = 64 } = {}) {
   const result = emptyResult(design, loadN);
   const fail = (code, reason, status = "invalid", memberId) => ({ ...result, analysisStatus: status,
     failureReasons: [reason], failureDetails: [memberId ? { code, memberId } : { code }],
@@ -206,7 +322,7 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
   const frameNodes = new Set(), pairs = new Set(), memberIds = new Set();
   for (const m of design.members) {
     const a = nodes.get(m?.startNodeId), b = nodes.get(m?.endNodeId);
-    if (!a || !b || !validId(m.id) || memberIds.has(m.id) || !["road", "rib", "truss"].includes(memberType(m)) ||
+    if (!a || !b || !validId(m.id) || memberIds.has(m.id) || !["road", "rib", "truss", "tower", "cable"].includes(memberType(m)) ||
         (a.x === b.x && a.y === b.y) || (m.unsupportedLength !== undefined && !positive(m.unsupportedLength))) {
       return fail("connection_invalid", "부재의 길이와 연결 정보를 확인해 주세요.", "invalid", m?.id);
     }
@@ -214,7 +330,7 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
     if (pairs.has(key)) return fail("connection_invalid", "중복된 부재가 있습니다.", "invalid", m.id);
     pairs.add(key);
     memberIds.add(m.id);
-    if (m.type === "road" || m.type === "rib") { frameNodes.add(a.id); frameNodes.add(b.id); }
+    if (isFrame(m.type)) { frameNodes.add(a.id); frameNodes.add(b.id); }
   }
   const visited = connectedNodeIds(design, nodes.has("N1") ? "N1" : design.nodes[0].id);
   if (nodes.has("N2") && !visited.has("N2")) return fail("disconnected", "오른쪽 지지점까지 연결해 주세요.");
@@ -230,18 +346,11 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
     });
   }
   const elements = design.members.map(m => createElement(m, nodes.get(m.startNodeId), nodes.get(m.endNodeId),
-    gridSize, ["road", "rib"].includes(m.type) ? roadMaterial : material));
+    gridSize, isFrame(m.type) ? roadMaterial : material));
   const total = elements.reduce((sum, e) => sum + e.L, 0);
   if (!Number.isFinite(total) || elements.some(e => ![e.L, e.ea, e.ei, e.unsupported].every(positive))) return numeric();
   result.totalMemberLength = total;
-  const K = Array.from({ length: size }, () => Array(size).fill(0));
-  for (const e of elements) {
-    for (const [i, row] of e.dofs.entries()) {
-      for (const [j, col] of e.dofs.entries()) K[row][col] += e.stiffness[i][j];
-    }
-  }
-  if (!finiteResult(K)) return numeric();
-  let solve;
+  const equilibrium = prepareEquilibrium(elements,size,free,maxCableIterations);
   return function analyze({ loads, loadN, loadNodeId, profile = false }) {
     for (const element of elements) {
       element.points.length = 0;
@@ -255,16 +364,10 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
     const rhs = Array.isArray(loads) && assembleLoads(loads, nodes, elements, size);
     if (!rhs) return fail("load_invalid", "하중 위치와 크기를 확인해 주세요.");
     if (!finiteResult(rhs)) return numeric();
-    try {
-      if (!solve) solve = factor(free.map(r => free.map(c => K[r][c])));
-    } catch (error) {
-      if (error.message !== "numeric" && hasMechanism(elements, free))
-        return fail("unstable", "구조 불안정: 지지 조건과 부재 연결을 확인해 주세요.", "unstable");
-      return numeric();
-    }
-    const solution = solve(free.map(i => rhs[i]));
-    const displacement = Array(size).fill(0);
-    free.forEach((d, i) => { displacement[d] = solution[i]; });
+    const {K, displacement, inactive, error} = equilibrium(rhs);
+    if (error === "unstable") return fail("unstable","지지가 부족해 구조가 움직일 수 있어요.",error);
+    if (error === "nonconverged") return fail("cable_convergence","케이블의 장력과 이완 상태를 결정하지 못했어요. 주탑과 연결 위치를 살펴보세요.",error);
+    if (error) return numeric();
     const diagnostics = recoverNodalResults(nodes, gridSize, K, rhs, displacement);
     if (!diagnostics) return numeric();
 
@@ -273,11 +376,21 @@ function prepare(design, { loadN, gridSize = GRID_SIZE,
       memberForces: [], memberUtilizations: [], failureDetails: [], failureReasons: [], riskMemberIds: [] };
     for (const e of elements) {
       const { forces, utilization } = recoverElement(e, displacement, profile);
+      if (e.member.type === "cable") {
+        forces.slack = inactive.has(e) || forces.force <= CABLE_TOLERANCE_N;
+        if (forces.slack) {
+          Object.assign(forces, { force: 0, type: "zero", localEndForces: [0,0] });
+          forces.sections.forEach(section => { section.axial = 0; });
+          Object.assign(utilization, { utilization: 0, code: "tension_strength", limitType: "strength",
+            capacity: e.material.area * e.material.allowableTensileStress });
+        }
+      }
       completed.memberForces.push(forces);
       completed.memberUtilizations.push(utilization);
       completed.maxUtilization = Math.max(completed.maxUtilization, utilization.utilization);
       if (utilization.utilization > 1) {
         completed.passed = false;
+        if (e.member.type === "tower") utilization.memberType = "tower";
         completed.failureDetails.push(utilization);
         completed.riskMemberIds.push(e.member.id);
         const reason = utilization.code === "buckling" ? "좌굴" : "허용 강도";

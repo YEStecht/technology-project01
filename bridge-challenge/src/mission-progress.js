@@ -33,7 +33,7 @@ export function createProgress(repository) {
   const approved = new Set(),
     seenTools = new Set(),
     records = new Map();
-  let storageError = false;
+  let storageError = false, legacyFinalUnlocked = false;
 
   function keep(m, score) {
     const versions = records.get(m.id) ?? new Map();
@@ -57,6 +57,10 @@ export function createProgress(repository) {
         approved.add(m.id);
         scores.forEach((score) => keep(m, score));
       }
+      if (saved.legacyFinalUnlocked || approved.has("ch1-8") || records.get("ch1-7")?.has("ch1-v1") ||
+          (saved.schema !== 3 && savedApprovals.includes("ch1-7") && !records.get("ch1-7")?.has("stay-v1"))) {
+        legacyFinalUnlocked = true;
+      }
       if (Array.isArray(saved.seenTools)) saved.seenTools.forEach((id) => seenTools.add(id));
     } catch {
       storageError = true;
@@ -65,7 +69,8 @@ export function createProgress(repository) {
   function save() {
     try {
       repository.save({
-        schema: 2,
+        schema: 3,
+        legacyFinalUnlocked,
         approved: [...approved],
         seenTools: [...seenTools],
         records: [...records.values()].flatMap((versions) => [...versions.values()]),
@@ -82,9 +87,12 @@ export function createProgress(repository) {
     const i = MISSIONS.findIndex((m) => m.id === id);
     return i === 0 || (i > 0 && approved.has(MISSIONS[i - 1].id));
   }
+  function legacyFinal(id) {
+    return id === "ch1-8" && legacyFinalUnlocked;
+  }
   return {
     unlocked,
-    canEnter: (id) => unlocked(id) && !MISSIONS.find(m => m.id === id)?.inDevelopment,
+    canEnter: (id) => unlocked(id) && (!MISSIONS.find(m => m.id === id)?.inDevelopment || legacyFinal(id)),
     approved: (id) => approved.has(id),
     best: (id) => records.get(id)?.get(MISSIONS.find((m) => m.id === id)?.version),
     previous: (id) =>
@@ -106,7 +114,7 @@ export function createProgress(repository) {
     approve(score) {
       restore();
       const m = MISSIONS.find((m) => m.id === score?.missionId);
-      if (!m || m.inDevelopment || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
+      if (!m || (m.inDevelopment && !legacyFinal(m.id)) || !unlocked(m.id) || !validScore(score, m) || score.version !== m.version) return false;
       const first = !approved.has(m.id);
       approved.add(m.id);
       keep(m, score);

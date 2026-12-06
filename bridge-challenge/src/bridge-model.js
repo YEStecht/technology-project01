@@ -104,8 +104,15 @@ export function addMember(design, start, end) {
 
 export function removeMember(design, memberId) {
   const next = structuredClone(design);
-  const group = next.members.find(m => m.id === memberId)?.archId;
-  next.members = next.members.filter(m => group ? m.archId !== group : m.id !== memberId);
+  const selected = next.members.find(m => m.id === memberId);
+  next.members = next.members.filter(m => selected?.towerBaseId ? m.towerBaseId !== selected.towerBaseId :
+    selected?.archId ? m.archId !== selected.archId : m.id !== memberId);
+  if (selected?.towerBaseId) delete next.nodes.find(n => n.id === selected.towerBaseId).restraints;
+  if (selected?.type === "tower" || selected?.type === "road") {
+    const attached = type => new Set(next.members.filter(m => m.type === type).flatMap(m => [m.startNodeId,m.endNodeId]));
+    const towers = attached("tower"), roads = attached("road");
+    next.members = next.members.filter(m => m.type !== "cable" || (towers.has(m.startNodeId) && roads.has(m.endNodeId)));
+  }
   pruneNodes(next);
   return next;
 }
@@ -243,11 +250,12 @@ function connectIntersections(design, allocateNodeId) {
       const other = segments[j];
       const { overlap, point } = segmentIntersection(a, b, other.a, other.b);
       if (overlap) return failure("overlap", "이미 부재가 있는 구간과 겹쳐요.");
-      if (point) nodeAt(design, point, allocateNodeId);
+      if (point && segments[i].member.type !== "cable" && other.member.type !== "cable") nodeAt(design, point, allocateNodeId);
     }
   }
   const allocateMemberId = memberIds(design.members);
   design.members = segments.flatMap(({ member, a, b }) => {
+    if (member.type === "cable") return [member]; // Crossing stays have no joint.
     const cuts = design.nodes
       .map((node) => ({ node, position: interiorPosition(a, b, node) }))
       .filter(({ position }) => position !== null)
@@ -314,6 +322,83 @@ export function addArch(design, start, end, middleY, refinement = 1) {
     from = to;
   }
   return connectIntersections(draft,allocateNode);
+}
+
+export const FREE_TOWER_SEATS = [
+  { x: 320, y: 440 },
+  { x: 640, y: 440 },
+];
+export const MAX_CABLE_LENGTH = 8 * GRID_SIZE;
+export function addTower(design, base, top, seats) {
+  if (!base || !seats?.some((p) => memberLength(p, base) < GEOMETRY_EPSILON))
+    return failure("tower_base", "표시된 기초에서 위로 끌어 주세요.");
+  if (!finitePoint(top) || top.x !== base.x || top.y < GRID_SIZE || base.y - top.y < GRID_SIZE)
+    return failure("tower_height", "기초에서 한 칸 이상 위로 주탑을 세우세요.");
+  const draft = structuredClone(design);
+  const allocate = idGenerator(
+    "N",
+    draft.nodes.map((n) => n.id),
+  );
+  const allocateMember = memberIds(draft.members);
+  const root = nodeAt(draft, base, allocate);
+  if (
+    draft.members.some((m) => m.towerBaseId === root.id) ||
+    Object.values(nodeRestraints(root)).some(Boolean)
+  )
+    return failure("tower_base", "이 기초에는 이미 받침이 있어요.");
+  root.restraints = { x: true, y: true, rotation: true };
+  let from = root;
+  while (from.y - top.y > GEOMETRY_EPSILON) {
+    const to = nodeAt(draft, { x: base.x, y: Math.max(top.y, from.y - GRID_SIZE) }, allocate);
+    const id = allocateMember();
+    draft.members.push({
+      id,
+      type: "tower",
+      towerBaseId: root.id,
+      startNodeId: from.id,
+      endNodeId: to.id,
+      sourceMemberId: id,
+      unsupportedLength: base.y - top.y,
+    });
+    from = to;
+  }
+  return connectIntersections(draft, allocate);
+}
+
+export function addCable(design, start, end) {
+  if (
+    !finitePoint(start) ||
+    !finitePoint(end) ||
+    memberLength(start, end) > MAX_CABLE_LENGTH + GEOMETRY_EPSILON
+  )
+    return failure("cable_length", "케이블은 여덟 칸 길이 이내로 연결하세요.");
+  const [top, deck] = start.y < end.y ? [start, end] : [end, start];
+  const nodes = new Map(design.nodes.map((n) => [n.id, n]));
+  const attached = (p, type) =>
+    design.members.some((m) => {
+      if (m.type !== type) return false;
+      const a = nodes.get(m.startNodeId),
+        b = nodes.get(m.endNodeId);
+      return (
+        memberLength(a, p) < GEOMETRY_EPSILON ||
+        memberLength(b, p) < GEOMETRY_EPSILON ||
+        interiorPosition(a, b, p) !== null
+      );
+    });
+  if (top.y === deck.y || top.x === deck.x || !attached(top, "tower") || !attached(deck, "road"))
+    return failure("cable_anchor", "높은 주탑과 낮은 도로를 비스듬히 연결하세요.");
+  const draft = structuredClone(design);
+  const allocate = idGenerator(
+    "N",
+    draft.nodes.map((n) => n.id),
+  );
+  draft.members.push({
+    id: memberIds(draft.members)(),
+    type: "cable",
+    startNodeId: nodeAt(draft, top, allocate).id,
+    endNodeId: nodeAt(draft, deck, allocate).id,
+  });
+  return connectIntersections(draft, allocate);
 }
 
 function pierGeometry(top, groundY) {

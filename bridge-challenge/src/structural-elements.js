@@ -4,12 +4,14 @@ export const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
 const product = (matrix, vector) => matrix.map(row => dot(row, vector));
 const transpose = matrix => matrix[0].map((_, i) => matrix.map(row => row[i]));
 
+export const isFrame = type => ["road", "rib", "tower"].includes(type);
+
 export function createElement(member, a, b, gridSize, material) {
   const dx = (b.x - a.x) / gridSize;
   const dy = (b.y - a.y) / gridSize;
   const L = Math.hypot(dx, dy);
   const c = dx / L, s = dy / L;
-  const frame = member.type === "road" || member.type === "rib";
+  const frame = isFrame(member.type);
   const ea = material.elasticModulus * material.area;
   const ei = material.elasticModulus * material.momentOfInertia;
   const k = ea / L, h = ei / L, g = 6 * h / L, f = 2 * g / L;

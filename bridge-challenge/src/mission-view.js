@@ -1,3 +1,4 @@
+import { FREE_TOWER_SEATS } from "./bridge-model.js";
 import { CHAPTER, FREE, MISSIONS } from "./missions.js";
 import { TRAFFIC } from "./traffic.js";
 import { designCost, groundAt } from "./mission-design.js";
@@ -10,7 +11,7 @@ export function showChoices(progress, id) {
   for (const m of MISSIONS) {
     const best = progress.best(m.id);
     const state = best ? ` · 최고 ${best.total}점` : progress.approved(m.id) ? " · 이전 승인" : progress.unlocked(m.id) ? "" : " · 잠김";
-    const title = m.inDevelopment ? `${m.inDevelopment} · 개발 중` : m.title;
+    const title = m.inDevelopment ? (progress.canEnter(m.id) ? `${m.title} · 이전 의뢰` : `${m.inDevelopment} · 개발 중`) : m.title;
     const option = new Option(`${m.order}. ${title}${state}`, m.id);
     option.disabled = !progress.canEnter(m.id);
     select.add(option);
@@ -50,8 +51,13 @@ export function showBrief(m, progress) {
     : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
   if (m?.approval.loadTool) {
     const { loadTool, minForceN, verticalLimitM } = m.approval;
-    const force = loadTool === "pier" ? "교각 한 곳이 받치는 힘" : "트러스 부재 한 개가 당겨지거나 눌리는 힘";
+    const force = loadTool === "pier" ? "교각 한 곳이 받치는 힘" : loadTool === "cable" ? "케이블 한 줄이 도로를 위로 당기는 힘" : "트러스 부재 한 개가 당겨지거나 눌리는 힘";
     $("#mission-advice").textContent += ` 의뢰 기준은 최대 처짐 ${(verticalLimitM * 1000).toLocaleString("ko-KR")} mm 이내, 통행 중 ${force} ${minForceN / 1000} kN 이상이에요.`;
+  }
+  if (m?.towerSeats) {
+    const term = document.createElement("strong");
+    term.textContent = "케이블의 인장력";
+    $("#mission-request").append(" ",term,"은 팽팽한 줄이 양끝을 당기는 힘이에요.");
   }
   if (m?.approval.arch) {
     const term = document.createElement("strong");
@@ -98,6 +104,10 @@ export function showBrief(m, progress) {
         `<g transform="translate(${s.x} ${s.y})"><path d="M0 0 l-12 15 h24z" fill="#677269"/><circle r="5" fill="#25775d"/><text y="33" text-anchor="middle">아치 교대</text></g>`
       ).join("");
   }
+  const seats = m ? m.towerSeats ?? [] : FREE_TOWER_SEATS;
+  $("#bank-signs").insertAdjacentHTML("beforeend",seats.map(p=>
+    `<g transform="translate(${p.x} ${p.y})"><rect x="-14" width="28" height="8" fill="#655c50"/><circle r="6" fill="#247354"/><text y="28" text-anchor="middle">주탑 기초</text></g>`
+  ).join(""));
   const end = m?.supports[1] ?? { x: 840, y: 360 };
   $(".goal-ring").setAttribute("cx", end.x);
   $(".goal-ring").setAttribute("cy", end.y);
@@ -110,7 +120,7 @@ export function showCost(design, m) {
   $("#budget-label").textContent = m ? `권장 ${fmt(m.budget)} · ${fmt((100 * cost) / m.budget)}% 사용` : "";
   if (m) meter.value = Math.min(100, (100 * cost) / m.budget);
 }
-export function showScore(score, first, m) {
+export function showScore(score, first, m, progress) {
   const label = $("#mission-score");
   label.hidden = !score;
   label.textContent = score
@@ -118,7 +128,7 @@ export function showScore(score, first, m) {
       (first ? ` · 설계의 비밀 · ${m.knowledge}` : "")
     : "";
   $("#next-mission").hidden = !score;
-  const upcoming = m && MISSIONS[m.order]?.inDevelopment;
+  const upcoming = m && !progress.canEnter(MISSIONS[m.order]?.id) && MISSIONS[m.order]?.inDevelopment;
   $("#next-mission").disabled = Boolean(upcoming);
   if (score) $("#next-mission").textContent = upcoming ? `다음 미션 · ${upcoming} 개발 중`
     : m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션 시작";

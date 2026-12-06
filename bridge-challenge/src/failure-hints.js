@@ -55,13 +55,15 @@ const HINTS = {
     cause: "하중을 적용할 중앙 절점을 찾지 못했어요.",
     hint: "하중은 절점에 작용해야 해요. 교량 중앙 부근에 적절한 절점이 있는지 확인해 보세요.",
   },
+  cable_load: { cause:"케이블이 도로를 충분히 들어 올리지 못했어요.", hint:"주탑과 통행 도로를 잇는 각도·위치를 바꿔 보세요." },
+  cable_convergence: { cause:"케이블의 장력과 이완 상태를 결정하지 못했어요.", hint:"케이블 연결 위치를 확인하고 다시 실험하세요." },
   numeric_error: {
     cause: "수치 계산을 안정적으로 마치지 못했어요.",
     hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",
   },
 };
 
-const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "deflection", "pier_load", "truss_load", "tension_strength", "compression_strength", "load_point", "numeric_error"];
+const PRIORITY = ["empty_design", "road_disconnected", "insufficient_support", "disconnected", "disconnected_structure", "unstable", "buckling", "bending_strength", "deflection", "pier_load", "truss_load", "cable_load", "cable_convergence", "tension_strength", "compression_strength", "load_point", "numeric_error"];
 const NEUTRAL = {
   cause: "현재 구조의 실패 원인을 한 가지로 정확히 구분하기 어려워요.",
   hint: "현재 구조를 정확하게 분석하기 어려워요. 절점과 부재의 연결 상태를 확인해 보세요.",
@@ -77,6 +79,10 @@ export function selectFailureHints(result) {
     code,
     memberIds: details.filter((detail) => detail.code === code && detail.memberId).map(({ memberId }) => memberId),
     ...HINTS[code],
+    ...(code === "bending_strength" && details.filter(d=>d.code===code).every(d=>d.memberType==="tower") && {
+      cause:"주탑이 휘면서 가장자리의 응력이 허용치를 넘었어요.",
+      hint:"주탑 양쪽의 케이블이 당기는 방향과 연결 높이를 살펴보세요.",
+    }),
   }));
 }
 

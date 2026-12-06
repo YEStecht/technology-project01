@@ -66,6 +66,13 @@ export function editorSnap(design, raw, radius, excludeNodeId, magnet = radius, 
   };
 }
 
+// Cable crossings are free. Only an actual deck or tower can be an anchorage.
+export function cableSnap(design, point, radius, magnet, previousId) {
+  const members = design.members.filter(m => m.type === "tower" || m.type === "road");
+  const ids = new Set(members.flatMap(m => [m.startNodeId,m.endNodeId]));
+  return editorSnap({members,nodes:design.nodes.filter(n=>ids.has(n.id))},point,radius,undefined,magnet,previousId);
+}
+
 export function memberEnd(start, snap, type) {
   const { point } = snap;
   const road = type === MEMBER_TYPES.ROAD;

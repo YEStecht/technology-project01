@@ -43,7 +43,7 @@ test("chapter opens construction tools in order; acknowledged lessons remain ava
   assert.ok(p.seen("erase") && p.seen("road") && !p.seen("pier"));
   assert.deepEqual(availableTools(p.toolOrder), ["road", "erase", "pier", "pan"]);
   p.approve(score(MISSIONS[1]));
-  assert.deepEqual(availableTools(p.toolOrder), Object.keys(TOOLS).filter(id => id !== "rib"));
+  assert.deepEqual(availableTools(p.toolOrder), ["road", "erase", "pier", "truss", "pan"]);
   assert.ok(p.unlocked(MISSIONS[0].id));
   for (const t of Object.values(TOOLS)) assert.ok(t.name && t.role && t.use);
 });
@@ -185,9 +185,10 @@ test("v2 scores remain separate after v3 retries and developing missions preserv
   const old = MISSIONS.map((m) => score(m, m.order <= 4 ? "ch1-v2" : "ch1-v1", 280));
   const repo = memory({ schema: 2, approved: MISSIONS.map((m) => m.id), records: old, seenTools: ["truss"] });
   let p = createProgress(repo);
-  for (const m of MISSIONS.slice(6, 7)) {
-    assert.ok(p.approved(m.id) && p.unlocked(m.id) && !p.canEnter(m.id));
+  for (const m of MISSIONS.slice(7, 8)) {
+    assert.ok(p.approved(m.id) && p.unlocked(m.id) && p.canEnter(m.id));
     assert.equal(startSession(buildFixture(m, {}), m.id).error.failureDetails[0].code, "in_development");
+    assert.ok(startSession(buildFixture(m,CASES[7][0]),"legacy-ch1-8").advance(Infinity).score);
     assert.equal(p.approve(score(m)), false);
   }
   for (const m of MISSIONS.slice(1, 4)) {
@@ -197,7 +198,7 @@ test("v2 scores remain separate after v3 retries and developing missions preserv
     assert.deepEqual(p.best(m.id), score(m));
     assert.deepEqual(p.previous(m.id), [old[m.order - 1]]);
   }
-  assert.ok(p.canEnter(FREE) && p.canEnter(MISSIONS[7].id) && p.seen("truss"));
+  assert.ok(p.canEnter(FREE) && p.canEnter(MISSIONS[6].id) && p.unlocked(MISSIONS[7].id) && p.seen("truss"));
 });
 
 test("introductory deck accepts two profiles but a single dangling bar is unstable on replay", () => {

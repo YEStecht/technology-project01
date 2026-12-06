@@ -3,6 +3,7 @@ import {
   DEFAULT_EDIT_SETTINGS,
   GRID_SIZE,
   memberType,
+  MAX_CABLE_LENGTH,
   nodeRestraints,
 } from "./bridge-model.js";
 import {
@@ -13,7 +14,7 @@ import {
 } from "./bridge-geometry.js";
 import { memberSegments } from "./editor-geometry.js";
 
-export const PRICES = Object.freeze({ road: 14, rib: 10, truss: 5, foundation: 32, pierHeight: 8 });
+export const PRICES = Object.freeze({ road: 14, rib: 10, truss: 5, tower: 18, cable: 4, foundation: 32, pierHeight: 8 });
 export function initialDesign(mission) {
   return mission ? { nodes: structuredClone(mission.supports), members: [], piers: [] } : createDesign();
 }
@@ -63,6 +64,35 @@ export function terrainProblem(design, mission) {
   const fail = (code, message, location) => ({ ok: false, code, message, location });
   const nodes = new Map(design.nodes.map((n) => [n.id, n]));
   const pierNodes = new Set(design.piers.map((p) => p.topNodeId));
+  const towerRoots = new Set();
+  if (mission.towerSeats) {
+    const towers = design.members.filter(m=>m.type==="tower");
+    const cables = design.members.filter(m=>m.type==="cable");
+    const limits = mission.designLimits;
+    if (nodes.size>limits.nodes || design.members.length>limits.members || cables.length>limits.cables)
+      return fail("design_limit",`이 미션은 절점 ${limits.nodes}개, 요소 ${limits.members}개, 케이블 ${limits.cables}개까지 실험할 수 있어요.`);
+    for (const baseId of new Set(towers.map(m=>m.towerBaseId))) {
+      const base = nodes.get(baseId);
+      const column = towers.filter(m=>m.towerBaseId===baseId).sort((a,b)=>nodes.get(b.startNodeId)?.y-nodes.get(a.startNodeId)?.y);
+      if (!base || !mission.towerSeats.some(p=>memberLength(p,base)<EPS))
+        return fail("tower_base","주탑은 표시된 기초에서 시작해야 해요.",baseId);
+      let from = base;
+      for (const m of column) {
+        const to = nodes.get(m.endNodeId);
+        if (m.startNodeId!==from.id || !to || to.x!==base.x || to.y>=from.y)
+          return fail("tower_base","기초와 주탑의 연결을 확인하세요.",m.id);
+        from = to;
+      }
+      towerRoots.add(baseId);
+    }
+    const ends = group=>new Set(group.flatMap(m=>[m.startNodeId,m.endNodeId]));
+    const towerNodes = ends(towers), roadNodes = ends(design.members.filter(m=>m.type==="road"));
+    for (const m of cables) {
+      const a=nodes.get(m.startNodeId), b=nodes.get(m.endNodeId);
+      if (!a || !b || !towerNodes.has(a.id) || !roadNodes.has(b.id) || a.y>=b.y || a.x===b.x || memberLength(a,b)>MAX_CABLE_LENGTH+EPS)
+        return fail("cable_anchor","케이블 양끝을 높은 주탑과 낮은 도로에 연결하세요.",m.id);
+    }
+  }
   for (const anchor of supports) {
     const node = nodes.get(anchor.id);
     if (!node || node.x !== anchor.x || node.y !== anchor.y)
@@ -71,7 +101,7 @@ export function terrainProblem(design, mission) {
   for (const n of nodes.values()) {
     const anchor = supports.find((s) => s.id === n.id);
     const seat = mission.archSeats?.some(p => memberLength(p,n) < EPS);
-    const expected = anchor?.restraints ?? (seat && n.restraints ? { x: true, y: true } : { y: pierNodes.has(n.id) });
+    const expected = towerRoots.has(n.id) ? { x:true, y:true, rotation:true } : anchor?.restraints ?? (seat && n.restraints ? { x: true, y: true } : { y: pierNodes.has(n.id) });
     if (["x", "y", "rotation"].some((k) => Boolean(nodeRestraints(n)[k]) !== Boolean(expected[k]))) {
       return fail("support_invalid", "교각이 없는 절점은 땅에서 받쳐 줄 수 없어요.", n.id);
     }
