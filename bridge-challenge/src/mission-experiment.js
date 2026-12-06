@@ -60,8 +60,12 @@ export function evaluateMission(design, mission, record) {
     function rejected(code, message) {
       return { error: { ...invalid(code, message), analysisStatus: "completed" } };
     }
+    if (mission.approval.deckPosition && !arch.layoutPath)
+      return rejected("arch_layout", mission.approval.rockSeatsOnly
+        ? "낮은 두 암반 교대를 리브로 잇고, 통행 도로가 리브 위로 지나가게 해 보세요."
+        : "받침을 잇는 아치의 일부가 통행 도로 위로 솟도록 높이를 조절해 보세요.");
     if (arch.contributionN < minForceN) {
-      if (arch.ribN < minForceN) return rejected("arch_path", "양쪽 교대까지 압축이 충분히 이어지지 않았어요. 도로 하중이 리브에 전달되는 연결부를 살펴보세요.");
+      if (arch.layoutRibN < minForceN) return rejected("arch_path", "양쪽 교대까지 압축이 충분히 이어지지 않았어요. 도로 하중이 리브에 전달되는 연결부를 살펴보세요.");
       return rejected("arch_path", mission.approval.arch === "tie"
         ? "리브가 눌릴 때 양끝을 잡는 힘이 부족해요. 도로와 아치 높이를 바꾸고 양끝 사이의 인장력을 비교해 보세요."
         : "리브가 눌릴 때 교대가 옆으로 받는 힘이 부족해요. 리브 양끝의 연결을 살펴보세요.");

@@ -104,7 +104,7 @@ export function showBrief(m, progress) {
           `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${!n.restraints.x ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
       )
       .join("") + (m.archSeats ?? []).map(s =>
-        `<g transform="translate(${s.x} ${s.y})"><path d="M0 0 l-12 15 h24z" fill="#677269"/><circle r="5" fill="#25775d"/><text y="33" text-anchor="middle">아치 교대</text></g>`
+        `<g transform="translate(${s.x} ${s.y})"><path d="M0 0 l-12 15 h24z" fill="#677269"/><circle r="5" fill="#25775d"/><text y="33" text-anchor="middle">${s.restraints?.x === false ? "이동 교대" : "아치 교대"}</text></g>`
       ).join("");
   }
   const seats = m ? m.towerSeats ?? [] : FREE_TOWER_SEATS;

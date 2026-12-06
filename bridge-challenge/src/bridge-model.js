@@ -278,6 +278,7 @@ export function addDesignMember(design, start, end, options = {}) {
   const settings = { ...DEFAULT_EDIT_SETTINGS, ...options };
   if (!validSettings(settings)) return invalidSettings();
   const type = options.type ?? MEMBER_TYPES.TRUSS;
+  if (type === MEMBER_TYPES.RIB) return failure("arch_shape", "아치 리브는 양끝과 가운데 점으로 설치하세요.");
   if (!Object.values(MEMBER_TYPES).includes(type) || !finitePoint(start) || !finitePoint(end)) {
     return failure("invalid_member", "부재 종류와 끝점을 확인해 주세요.");
   }
@@ -302,9 +303,10 @@ export function addDesignMember(design, start, end, options = {}) {
 }
 
 export function addArch(design, start, end, middleY, refinement = 1) {
-  const points = curvePoints(start,end,middleY,refinement);
-  if (!points.length || Math.abs(middleY-(start.y+end.y)/2) < GEOMETRY_EPSILON)
-    return failure("arch_shape", "양끝을 가로로 벌리고 가운데 점을 위아래로 움직이세요.");
+  const points = finitePoint(start) && finitePoint(end) && Number.isFinite(middleY) &&
+    (start.y + end.y) / 2 - middleY > GEOMETRY_EPSILON ? curvePoints(start,end,middleY,refinement) : [];
+  if (!points.length)
+    return failure("arch_shape", "양끝을 가로로 벌리고 가운데 점을 양끝을 잇는 선보다 높이 올리세요.");
   if (points.some((p,i) => i && memberLength(points[i-1],p) > MAX_MEMBER_LENGTH)) return failure("length_limit","아치 구간이 너무 길어요.");
   const length = curveLength(start,end,middleY);
   const chordSum = points.slice(1).reduce((sum,p,i) => sum+memberLength(points[i],p),0);

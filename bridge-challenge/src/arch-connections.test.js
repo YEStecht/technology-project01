@@ -107,13 +107,13 @@ test("missing bearings, a disconnected road and ineffective arch cannot gain art
   ).design;
   assert.equal(startSession(loose, roller.id).error.analysisStatus, "unstable");
 });
-test("manual archives retain their topology; arch-v1 approvals and scores survive arch-v2 replays", () => {
+test("manual archives retain their topology; arch-v1 and arch-v2 approvals and scores survive arch-v3 replays", () => {
   const d = buildFixture(roller, { curve: true, archRise: 3, tie: true });
   const next = editConnectedDesign(d, (source) => ({ ok: true, design: source }), roller);
   assert.deepEqual(next.design, d);
   const score = approval(d, roller).score;
   const old = { ...score, version: "arch-v1" };
-  let state = { approved: MISSIONS.map((m) => m.id), records: [old] };
+  let state = { approved: MISSIONS.map((m) => m.id), records: [old,{...old,version:"arch-v2"}] };
   const p = createProgress({
     load: () => state,
     save: (s) => {
@@ -122,8 +122,8 @@ test("manual archives retain their topology; arch-v1 approvals and scores surviv
   });
   assert.ok(p.unlocked("free") && p.approved(roller.id));
   p.approve(score);
-  assert.equal(p.best(roller.id).version, "arch-v2");
-  assert.deepEqual(p.previous(roller.id), [old]);
+  assert.equal(p.best(roller.id).version, "arch-v3");
+  assert.deepEqual(p.previous(roller.id), [old,{...old,version:"arch-v2"}]);
 });
 
 test("at a shared joint the eraser can pick the rib; between joints the automatic rod is inspectable", () => {

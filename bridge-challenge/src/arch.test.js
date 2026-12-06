@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { deckArch } from "../test-support/arch-benchmark.js";
-import { buildFixture, CASES } from "../test-support/mission-designs.js";
+import { buildFixture, CASES, legacyRibSegment } from "../test-support/mission-designs.js";
 import { prepareBridgeAnalysis } from "./truss-analysis.js";
 import { MISSIONS } from "./missions.js";
 import { startSession } from "./mission-experiment.js";
-import { addDesignMember, findRoadPath } from "./bridge-model.js";
+import { findRoadPath } from "./bridge-model.js";
 
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
 test("6-1A continuous frame reference: symmetry, eccentric load, release and tensile tie", () => {
@@ -48,8 +48,8 @@ test("ribs carry bending and compression, reject road loads and retain distinct 
 test("both commissions reject roads, conventional trusses, isolated and unloaded ribs", () => {
   for (const m of MISSIONS.slice(4, 6)) {
     const road = buildFixture(m, {});
-    const decorative = addDesignMember(road, m.supports[0], { x: 400, y: 240 }, { type: "rib" }).design;
-    const isolated = addDesignMember(road, { x: 400, y: 240 }, { x: 480, y: 200 }, { type: "rib" }).design;
+    const decorative = legacyRibSegment(road, m.supports[0], { x: 400, y: 240 }).design;
+    const isolated = legacyRibSegment(road, { x: 400, y: 240 }, { x: 480, y: 200 }).design;
     for (const d of [road, buildFixture(m, { panels: 4 }), decorative, isolated]) {
       const session = startSession(d, m.id);
       if (session.error) assert.equal(session.error.passed, false);
@@ -113,12 +113,12 @@ test("6-1A three-hinge control agrees with PL/(4f); released mechanism and numer
 
 test("splitting a continuous rib preserves the shared rotation, response and unbraced length", () => {
   const m = MISSIONS[4],
-    d = buildFixture(m, CASES[4][0]);
+    d = buildFixture(m, {archRise:3});
   const rib = d.members.find((e) => e.type === "rib");
   const a = d.nodes.find((n) => n.id === rib.startNodeId),
     b = d.nodes.find((n) => n.id === rib.endNodeId);
   const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  const edit = addDesignMember(d, mid, { x: mid.x, y: mid.y - 40 }, { type: "rib", snap: false });
+  const edit = legacyRibSegment(d, mid, { x: mid.x, y: mid.y - 40 }, { snap: false });
   assert.ok(edit.ok);
   const parts = edit.design.members.filter((e) => e.sourceMemberId === rib.sourceMemberId);
   assert.equal(parts.length, 2);

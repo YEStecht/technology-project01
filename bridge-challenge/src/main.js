@@ -396,7 +396,7 @@ function moveArch(pointer) {
     archPreview(drag.snap);
   } else if (drag.adjust) {
     if (Math.abs(pointer.y-drag.from.y) >= 3) drag.adjusted = true;
-    archDraft.y = Math.max(40,Math.min(500,worldPoint(pointer).y + drag.offsetY));
+    archDraft.y = Math.max(40,Math.min((archDraft.start.y + archDraft.end.y) / 2, worldPoint(pointer).y + drag.offsetY));
     archPreview();
   }
 }
@@ -404,14 +404,20 @@ function moveArch(pointer) {
 function finishArch(pointer) {
   moveArch(pointer);
   if (!archDraft) {
+    if (mission?.approval.rockSeatsOnly && !mission.archSeats.some(p => samePoint(p, drag.snap))) {
+      drag = null;
+      return guide("도로 아래 표시된 암반 교대에서 시작하세요.");
+    }
     archDraft = {start:drag.snap};
     guide("끝점을 누르세요.");
   } else if (!archDraft.end) {
     if (Math.abs(archDraft.start.x-drag.snap.x)<1) guide("시작점과 가로 위치가 다른 끝점을 누르세요.",true);
+    else if (mission?.approval.rockSeatsOnly && !mission.archSeats.some(p => samePoint(p, drag.snap)))
+      guide("반대쪽 암반 교대를 누르세요.");
     else {
       archDraft.end = drag.snap;
       archDraft.y = Math.max(40,(archDraft.start.y+drag.snap.y)/2-Math.abs(archDraft.start.x-drag.snap.x)/4);
-      guide("가운데 점을 위아래로 끌었다 놓으세요.");
+      guide("가운데 점을 끌어 아치 높이를 정하고 놓으세요.");
     }
   } else if (drag.adjusted && canUse("rib") && !experiment) {
     const {start,end,y} = archDraft;

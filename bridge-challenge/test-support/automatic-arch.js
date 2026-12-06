@@ -2,8 +2,8 @@ import { drawConnectedArch, editConnectedDesign } from "../src/arch-connections.
 import { addDesignMember } from "../src/bridge-model.js";
 import { initialDesign } from "../src/mission-design.js";
 
-export function automaticArch(mission, rise, deckHeights, archFirst = false) {
-  const [a, b] = mission.archSeats ?? mission.supports;
+export function automaticArch(mission, rise, deckHeights, archFirst = false, bearings = mission.approval.rockSeatsOnly ? mission.archSeats : mission.supports) {
+  const [a, b] = bearings;
   const arch = (d) => drawConnectedArch(d, a, b, (a.y + b.y) / 2 - rise * 40);
   const road = deckHeights.map((h, i) => ({
     x: mission.supports[0].x + (i * mission.spanM * 40) / (deckHeights.length - 1),

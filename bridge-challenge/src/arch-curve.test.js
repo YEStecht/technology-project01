@@ -5,15 +5,15 @@ import { addArch, addDesignMember, createEditHistory, removeMember } from "./bri
 import { designCost, initialDesign } from "./mission-design.js";
 import { editorSnap } from "./editor-geometry.js";
 import { MISSIONS } from "./missions.js";
-import { startSession } from "./mission-experiment.js";
+import { startSession, runMission } from "./mission-experiment.js";
 import { buildFixture } from "../test-support/mission-designs.js";
 
 const m = MISSIONS[4],
   empty = initialDesign(m),
   [a, b] = empty.nodes;
 
-test("the midpoint sets positive and negative rise; the preview follows the analysis nodes", () => {
-  for (const y of [200, 400]) {
+test("two upward rises set the midpoint; the preview follows the analysis nodes", () => {
+  for (const y of [200, 260]) {
     const pts = curvePoints(a, b, y);
     assert.equal(pts[pts.length >> 1].y, y);
     const result = addArch(empty, a, b, y);
@@ -39,7 +39,7 @@ test("curve, intersecting member and second arch keep independent history and co
   history.apply((d) =>
     addDesignMember(d, { x: 420, y: 160 }, { x: 420, y: 320 }, { snap: false, type: "truss" })
   );
-  history.apply((d) => addArch(d, a, b, 400));
+  history.apply((d) => addArch(d, a, b, 260));
   const before = history.design,
     group = original.members[0].archId;
   const cut = before.members.filter((e) => e.archId === group);
@@ -61,7 +61,7 @@ test("curve, intersecting member and second arch keep independent history and co
   );
   assert.deepEqual(history.undo(), before);
   assert.deepEqual(history.redo(), after);
-  assert.equal(history.apply((d) => addArch(d, a, b, 400)).ok, false);
+  assert.equal(history.apply((d) => addArch(d, a, b, 260)).ok, false);
   assert.deepEqual(history.design, after);
 });
 
@@ -76,10 +76,14 @@ test("legacy ungrouped ribs retain their original deletion unit and cost", () =>
 });
 
 for (const mission of MISSIONS.slice(4, 6)) {
-  test(mission.id + " approves two editable curves and stays close to a refined mesh", () => {
+  test(mission.id + " preserves two historic editable curve benchmarks under their original bearings", () => {
     for (const archRise of [3, 4]) {
       const run = (refinement) => {
         const d = buildFixture(mission, { curve: true, archRise, tie: mission.order === 6, refinement });
+        if (mission.approval.rockSeatsOnly) {
+          assert.equal(startSession(d, mission.id).advance(Infinity).score, undefined);
+          return runMission(d, {...mission, approval:{...mission.approval, rockSeatsOnly:false, deckPosition:undefined}}).advance(Infinity);
+        }
         return startSession(d, mission.id).advance(Infinity);
       };
       const base = run(1),

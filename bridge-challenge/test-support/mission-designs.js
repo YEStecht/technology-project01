@@ -1,8 +1,20 @@
 // Development fixtures use the same construction operations as pointer edits.
+import { automaticArch } from "./automatic-arch.js";
 import { contestDesign } from "./contest-designs.js";
 import { stayedDesign } from "./stayed-design.js";
 import { addArch, addDesignMember, addPier, GRID_SIZE } from "../src/bridge-model.js";
 import { initialDesign, groundAt } from "../src/mission-design.js";
+
+// Construct the ungrouped frame mesh used in historical straight-rib saves.
+// Use editor geometry to reproduce the original cuts, then set the element type.
+export function legacyRibSegment(design, start, end, options = {}) {
+  const sources = new Set(design.members.map(m => m.sourceMemberId ?? m.id));
+  const result = addDesignMember(design, start, end, {...options, type:"truss"});
+  if (result.ok) for (const member of result.design.members) {
+    if (!sources.has(member.sourceMemberId ?? member.id)) member.type = "rib";
+  }
+  return result;
+}
 
 // Distances are grid cells from the left bank. Each fixture is independent of the UI bundle.
 export const CASES = [
@@ -10,10 +22,10 @@ export const CASES = [
   [{ piers: [5] }, { piers: [3, 7] }],
   [{ centerPost: 2 }, { panels: 4 }],
   [{ centerPost: -2 }, { panels: 4 }],
-  [{ archRise: 3 }, { archRise: 4, shoulders: true }],
+  [{ automatic: {rise:1} }, { automatic: {rise:1.5} }],
   [
-    { archRise: 3, tie: true },
-    { archRise: 4, shoulders: true, tie: true },
+    { automatic: {rise:2} },
+    { automatic: {rise:1, lowerSeats:true} },
   ],
   [{ stayed: {height:2} }, { stayed: {height:3,stays:[[0,440],[1,520],[0,240],[1,720],[0,480],[1,480]]} }],
   ["girder", "truss", "arch", "stayed", "mixed"].map(contest => ({contest})),
@@ -21,6 +33,7 @@ export const CASES = [
 export function buildFixture(
   m,
   {
+    automatic,
     contest,
     stayed,
     piers = [],
@@ -36,6 +49,7 @@ export function buildFixture(
     tie = false,
   }
 ) {
+  if (automatic) return automaticArch(m, automatic.rise, [0,0,0], false, automatic.lowerSeats ? m.archSeats : undefined);
   if (contest) return contestDesign(m,contest);
   if (stayed) return stayedDesign(m,stayed);
   let design = initialDesign(m);
@@ -48,7 +62,7 @@ export function buildFixture(
     design = result.design;
   }
   function link(a, b, type) {
-    take(addDesignMember(design, a, b, { type, snap: false }));
+    take(type === "rib" ? legacyRibSegment(design,a,b,{snap:false}) : addDesignMember(design, a, b, { type, snap: false }));
   }
   if (archRise) {
     const point = (x, rise) => ({ x: deck(x).x, y: deck(0).y - rise * GRID_SIZE });

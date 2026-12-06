@@ -172,13 +172,13 @@ test("first chapter completion fires once; a restored legacy winner retains acce
   assert.deepEqual(progress.best(contest.id), score);
 });
 
-test("published arch-v2 and stay-v1 designs retain their version and score", () => {
+test("published arch and stayed designs retain their score under the current commission", () => {
   const cases = [
-    [MISSIONS[4], automaticArch(MISSIONS[4], 1, [0, 0, 0]), "arch-v2", 919],
-    [MISSIONS[4], automaticArch(MISSIONS[4], 1.5, [0, 0, 0]), "arch-v2", 925],
-    [MISSIONS[5], automaticArch(MISSIONS[5], 2, [0, 0, 0]), "arch-v2", 994],
-    [MISSIONS[5], automaticArch(MISSIONS[5], 3, [0, 1, 1, 1, 0]), "arch-v2", 903],
-    [MISSIONS[5], automaticArch(MISSIONS[5], 2, [0, 2, 0, 0, 0]), "arch-v2", 904],
+    [MISSIONS[4], automaticArch(MISSIONS[4], 1, [0, 0, 0]), "arch-v3", 919],
+    [MISSIONS[4], automaticArch(MISSIONS[4], 1.5, [0, 0, 0]), "arch-v3", 925],
+    [MISSIONS[5], automaticArch(MISSIONS[5], 2, [0, 0, 0]), "arch-v3", 994],
+    [MISSIONS[5], automaticArch(MISSIONS[5], 3, [0, 1, 1, 1, 0]), "arch-v3", 903],
+    [MISSIONS[5], automaticArch(MISSIONS[5], 2, [0, 2, 0, 0, 0]), "arch-v3", 904],
     [harbor, stayedDesign(harbor, { height: 2 }), "stay-v1", 952],
     [harbor, stayedDesign(harbor), "stay-v1", 926],
     [
