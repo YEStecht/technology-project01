@@ -1,6 +1,7 @@
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
+import { createOffice } from "./office.js";
 import {
   addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
@@ -731,15 +732,7 @@ function showTools() {
     li.append(term, ` · ${role} ${use}`);
     return li;
   });
-  const fresh = ids.filter(id => !progress.seen(id));
   $("#tool-library").replaceChildren(...entries(ids));
-  $("#new-tools").replaceChildren(...entries(fresh));
-  $("#tool-unlock").hidden = !fresh.length;
-  $("#ack-tools").onclick = () => {
-    progress.acknowledge(fresh);
-    showTools();
-    showChoices(progress, mission?.id ?? FREE);
-  };
 }
 document.querySelectorAll("button[data-tool]").forEach((button) => {
   const { tool: name } = button.dataset;
@@ -855,6 +848,7 @@ $("#run-analysis").onclick = () => {
     $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
     if (done) {
       render();
+      if (experiment.firstChapterCompletion) office.celebrate(record.score, mission);
       if (!frame.result.passed) hintVisibility.close();
     } else renderStructure();
   }, error => {
@@ -879,6 +873,7 @@ svg.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
+  if ($(".game-shell").hidden) return;
   if (event.key === "Escape" && archDraft) { pointers.reset(); return; }
   if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
@@ -910,6 +905,16 @@ function enter(id) {
   showView(mission ? FIT_VIEW : BUILD_VIEW);
   setTool("road");
 }
-$("#mission-select").onchange = event => enter(event.target.value);
-$("#next-mission").onclick = () => enter(MISSIONS[mission.order]?.id ?? FREE);
-enter(mission.id);
+const office = createOffice(progress, enter);
+function openCommission(id) {
+  leaveExperiment();
+  pointers.reset();
+  office.commission(id);
+}
+$("#mission-select").onchange = event => openCommission(event.target.value);
+$("#next-mission").onclick = () => openCommission(MISSIONS[mission.order]?.id ?? FREE);
+$("#back-office").onclick = () => {
+  leaveExperiment();
+  pointers.reset();
+  office.home();
+};

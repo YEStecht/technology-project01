@@ -1,0 +1,341 @@
+{
+  "frames": [
+    {
+      "file": "mission-01/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 379534,
+      "sha256": "1c6c3419f0247f91a5baddbbe1ae3fb5cd3328f80286b05e4eab87cd0d06ac94"
+    },
+    {
+      "file": "mission-01/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 382857,
+      "sha256": "6d599ff97f7e4d37b9d89e5d21a051e7e1ec9dbd475aad22de3fc47abfc4c8f8"
+    },
+    {
+      "file": "mission-01/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 384655,
+      "sha256": "b3a7b20e72fb4d1a3af207a7a1972695f7197055cc65816697f2a5ba0bbba047"
+    },
+    {
+      "file": "mission-01/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 373538,
+      "sha256": "9e0c788c40a5d23ce2be56d9c5bd60ed546d752e228b3540236ffe22e3b93f2d"
+    },
+    {
+      "file": "mission-01/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 368467,
+      "sha256": "ceeeb206431f0cac314d2c748fb41e6be02baacfcbd077fa68b03b32e6ea7ac3"
+    },
+    {
+      "file": "mission-01/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 387330,
+      "sha256": "e610c6fda7eba62ba70ce4d4066e493f4ea659a5286ee6b90a9c654e057ffe6c"
+    },
+    {
+      "file": "mission-02/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 386839,
+      "sha256": "fc931a1c67eb5568219c102194d76062acb28e7e70259c9e40b34a57ba58e346"
+    },
+    {
+      "file": "mission-02/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 381073,
+      "sha256": "667860f2080b41d6e50a582932d8f246e228f54cd6b753267ce4c786c7330321"
+    },
+    {
+      "file": "mission-02/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 383145,
+      "sha256": "9bc541852594c086e554ab03a43d4752be1f86b831aa2040538c54938f25071c"
+    },
+    {
+      "file": "mission-02/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 374111,
+      "sha256": "344a0b3170fa93dc0b10b33852872d41c25d3d62d51ce98955e406064dc020d8"
+    },
+    {
+      "file": "mission-02/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 391546,
+      "sha256": "38c5d759178d248531e804d8516a53cbb72c067956484ce5696ea351e1a75fa1"
+    },
+    {
+      "file": "mission-02/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 399297,
+      "sha256": "cd018668659d43221ed853a8983e700df29a53f92bcd9400a3955c67ac98d9a9"
+    },
+    {
+      "file": "mission-03/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 392473,
+      "sha256": "250ef99ec4aa8dcc09a37116cbc56dc13754aaeb119cc25497ad779af95d7b06"
+    },
+    {
+      "file": "mission-03/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 387651,
+      "sha256": "92c2c2859cb296759e0169fc4baff315c7c869798ace5f5c130486276cb8e7c4"
+    },
+    {
+      "file": "mission-03/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 387256,
+      "sha256": "b15255d7b1a716d753ae36ac7b9aa24ae8d3028a73c3e3091e2465b42ecdc69c"
+    },
+    {
+      "file": "mission-03/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 372118,
+      "sha256": "80718402f594e049fe80073f82bfca3f6eff5bab366d2d1505b59e1b3a6444ad"
+    },
+    {
+      "file": "mission-03/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 382730,
+      "sha256": "2a447770aceede175ffddbdbfc74c74058c883be7c2f4ca52e810b27bb7fedb8"
+    },
+    {
+      "file": "mission-03/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 400882,
+      "sha256": "3705667212b45eee7e03ac13fb996006a99191f2e8068f5bc6dba414d8500faa"
+    },
+    {
+      "file": "mission-04/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 369105,
+      "sha256": "fbc5c77a6ec333c159125ab00793bab42cf03b62688688c52c9fcb9040656648"
+    },
+    {
+      "file": "mission-04/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 365999,
+      "sha256": "6dfd64c3ec1489f78cb4cbe27edcf02def068ed418b11cb30aa532644b36e3b3"
+    },
+    {
+      "file": "mission-04/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 368217,
+      "sha256": "5d3d5b0b3825ff1755c4aedd0fc46c84df2a282680437535a5ff6d149037df43"
+    },
+    {
+      "file": "mission-04/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 372267,
+      "sha256": "c6198579445b8d89f5e3b50b7d1b23f834d2d13feb27783b79929f1feb9efc8b"
+    },
+    {
+      "file": "mission-04/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 378960,
+      "sha256": "fd699679d484bcd2d2e7a1e0e9c104865f67dfcfbd5ee27518ad419bb4f188e3"
+    },
+    {
+      "file": "mission-04/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 393748,
+      "sha256": "f0f06941dd04d6f00cf9e35fb7d515ede312c6d73e4faec1960e8ab1b7261527"
+    },
+    {
+      "file": "mission-05/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 395111,
+      "sha256": "b5aaeba456b84f5c88fcc495b447edcc3d03af4ebfb8d11e6472fee23cc5d181"
+    },
+    {
+      "file": "mission-05/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 383764,
+      "sha256": "e5effa513bb9d8ce4eb03ef76e8514428ecac490c74944aebf9372fa092a9319"
+    },
+    {
+      "file": "mission-05/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 363623,
+      "sha256": "222352ab851aa6c65a179735cfdc32e8838ffdb19efbf03f9b93574d3d1b2ca8"
+    },
+    {
+      "file": "mission-05/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 399264,
+      "sha256": "f02b242dbb62934b27973ef14bec3256010ca89b1070eb5581ce6db9e0f85b01"
+    },
+    {
+      "file": "mission-05/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 391390,
+      "sha256": "4112ace9cb8c3cb514aba8789a7b8c03da71a3fc788398367db67e23a261a4e1"
+    },
+    {
+      "file": "mission-05/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 392905,
+      "sha256": "c35a50fe146c882d8398e559bbf993f1ddcfac9bb84f35089090eb61f75c75fb"
+    },
+    {
+      "file": "mission-06/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 331589,
+      "sha256": "30f6e30076dae4b43c7441feb0a45eb8c518e814d477ba4aa91669acafcfb090"
+    },
+    {
+      "file": "mission-06/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 328017,
+      "sha256": "bbf4c4a38adb7d4589d075f75bab6087fbff2970c5ea43ee7ce8120628440f98"
+    },
+    {
+      "file": "mission-06/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 323055,
+      "sha256": "c162a970fa73f53b52fedab5fa9c44a2044a08d42c753c8960d92855dbb1b531"
+    },
+    {
+      "file": "mission-06/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 336558,
+      "sha256": "7098e88c47537c9749da8c31bda991b8dc7705d04baafb44f5fc7e6a0bb45206"
+    },
+    {
+      "file": "mission-06/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 344892,
+      "sha256": "3db9eea7f6c09fbe00bdea13ea77b9a207afcc6beae2e5471ff485372deb33e9"
+    },
+    {
+      "file": "mission-06/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 363496,
+      "sha256": "af26d73f455a38b9418afd3fa64598c9e513c9d975f44ddbf163773a6c7d0445"
+    },
+    {
+      "file": "mission-07/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 367113,
+      "sha256": "72dd967213992a784d99d437da07e62e23bc8859834ba50e11ac2db1b71fcee0"
+    },
+    {
+      "file": "mission-07/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 353487,
+      "sha256": "f79bd27bdbb97f0d13899e5036dbb12bca1604c0147edae852a7de9113d8a6e9"
+    },
+    {
+      "file": "mission-07/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 379335,
+      "sha256": "02b1748915e331a97aa2fabc99c8c7904efbe86e9191517599678705c18616cd"
+    },
+    {
+      "file": "mission-07/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 373231,
+      "sha256": "1630cef4cb8d80a951a4d2474bf282d95461fa1966b836bdf7b69ce57554c9ea"
+    },
+    {
+      "file": "mission-07/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 365696,
+      "sha256": "5ef7cac0c57671d522e5c485fdf8758da54fb51e7461d643f9fe32566735ae06"
+    },
+    {
+      "file": "mission-07/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 390284,
+      "sha256": "bbb409e8db5d9fe44f96fbe080756a889daebd273ad3b101b4788be1e92e5209"
+    },
+    {
+      "file": "mission-08/idle.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 376636,
+      "sha256": "0dcefd939c537ce738f2f46367e288e52ed0b365541234c9cc27af5ca367baf2"
+    },
+    {
+      "file": "mission-08/blink.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 372271,
+      "sha256": "f29504e033aa1a2bf2540f9c6c9f3e1beb1145e4773bfb05704ae8f8cd45f3cf"
+    },
+    {
+      "file": "mission-08/talk.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 382000,
+      "sha256": "41e92dd0b391e0dd58501123401686673c57d47885b3c937a2a723f0f0cbe7b2"
+    },
+    {
+      "file": "mission-08/worried.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 397335,
+      "sha256": "cd8212fdd0f99c2da67d9eae7fb739952d57cd5f6ea89f1173214cd512bc7a3d"
+    },
+    {
+      "file": "mission-08/happy.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 399297,
+      "sha256": "5e0b129fad5e64d1ee6d15fcb4e4c4eae9d5f6d4b3e09859e6e90bb958f10f06"
+    },
+    {
+      "file": "mission-08/special.png",
+      "width": 480,
+      "height": 640,
+      "bytes": 405620,
+      "sha256": "5f2a17a40c1e798187b506a72c43279ef833bd225d3850e2837bb4b610ef40c9"
+    }
+  ],
+  "status": "provisional; visual alignment and edge QA pending"
+}
