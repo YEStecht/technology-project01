@@ -115,3 +115,12 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
   .experiment-strip { flex-wrap:wrap; }
 }
 @media(prefers-reduced-motion:reduce){#scene-art,.member.recoil,.analysis-result:not([hidden]) #result-title { transition:none; animation:none; }}
+
+/* The school creek artwork includes its terrain in both camera phases. */
+#scene-art.school-creek { filter:none; opacity:1; image-rendering:pixelated; }
+#scene-art.school-creek + #landscape { display:none; }
+.game-shell[data-phase="design"] #scene-art.school-creek { filter:saturate(.85); opacity:.88; }
+#scene-art.school-creek ~ .draft-marks { color:#f4e5ca; fill:#fff6df; }
+#scene-art.school-creek ~ #bank-signs text,
+#scene-art.school-creek ~ .draft-marks text { paint-order:stroke; stroke:#fff6df; stroke-width:3px; }
+#scene-art.school-creek ~ .draft-marks text { stroke:#433b35; }
