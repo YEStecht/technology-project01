@@ -2,12 +2,14 @@ import { CHAPTER, FREE, MISSIONS, missionById } from "./missions.js";
 import { TOOLS } from "./construction-tools.js";
 import { TRAFFIC } from "./traffic.js";
 import "./office.css";
+import {sound} from "./game-controls.js";
 
 const asset = path => import.meta.env.BASE_URL + "assets/" + path;
 const senders = ["통학길 주민 대표", "자전거길 안내원", "마을 농부", "구조대원", "협곡 조사원", "현장 기사", "항구 선장", "도시 시장"];
 const english = {road:"Road deck", erase:"Eraser", pier:"Pier", truss:"Truss", rib:"Arch rib", tower:"Tower", cable:"Stay cable"};
 const stroke = {road:"M10 38H90", erase:"M10 38H90", pier:"M50 48V16", truss:"M8 40L50 10L92 40", rib:"M8 40Q50 -12 92 40", tower:"M50 47V6", cable:"M25 8L82 42"};
 const button = (action, label) => `<button type="button" data-action="${action}">${label}</button>`;
+export const toolDiagram = id => `<svg viewBox="0 0 100 52" aria-hidden="true" class="demo ${id}"><path d="${stroke[id]}"/></svg>`;
 // Small enamel-style pictograms share their ink and accent colours with the controls.
 const symbols = {
   list:'<path fill="var(--enamel)" d="M5 4h14v17H5z"/><path d="M9 3h6v3H9zM8 15l3-4 5 5M8 18h8"/>',
@@ -25,14 +27,25 @@ export function createOffice(progress, enter) {
   const root = document.querySelector("#office-flow");
   const editor = document.querySelector(".game-shell");
   let timer;
+  let activeId, tutorialBack, letterBack;
   const visited = new Set();
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  const frameBox=root.parentElement;
+  function fitPage(){
+    if(root.hidden || !root.offsetHeight) return;
+    root.style.setProperty("--page-fit",String(Math.min(1,(frameBox.clientHeight-2)/root.offsetHeight)));
+  }
+  const sizeObserver=new ResizeObserver(fitPage);
+  sizeObserver.observe(frameBox);sizeObserver.observe(root);
   function page(name, html, actions) {
     clearInterval(timer);
     editor.hidden = true;
+    frameBox.hidden=false;
     root.hidden = false;
     root.dataset.screen = name;
-    root.innerHTML = html + '<p class="rotate-note">가로로 돌리면 현장이 더 넓게 보여요.</p>';
+    document.querySelector("#back-office").hidden=name==="title";
+    root.innerHTML = html;
+    fitPage();
     root.onclick = event => actions[event.target.closest("[data-action]")?.dataset.action]?.();
     root.focus({preventScroll:true});
     window.scrollTo(0, 0);
@@ -45,6 +58,7 @@ export function createOffice(progress, enter) {
     if (!progress.canEnter(id)) return;
     clearInterval(timer);
     root.hidden = true;
+    frameBox.hidden=true;
     editor.hidden = false;
     enter(id);
     document.querySelector("#back-office").focus();
@@ -59,7 +73,7 @@ export function createOffice(progress, enter) {
       <button disabled>${icon("cup")}<span>명예의 전당<small>준비 중</small></span></button>
       <button data-action="free" ${complete ? "" : "disabled"}>${icon("free")}<span>자유 설계${complete ? "" : "<small>"+icon("lock")+" 잠김</small>"}</span></button></nav>
       <div class="desk-help">${button("tutorial","이용 안내")}</div>`,
-      {list, tutorial, free:()=>startEditor(FREE), letter, reward:()=>reward()});
+      {list, tutorial:()=>{tutorialBack=home;tutorial();}, free:()=>startEditor(FREE), letter:()=>{letterBack=home;letter();}, reward:()=>reward()});
   }
   function tutorial() {
     page("tutorial", `<article class="desk-paper"><small>사무소 이용 안내</small><h1>첫 다리를 놓는 법</h1>
@@ -83,12 +97,14 @@ export function createOffice(progress, enter) {
     page("list", `<section class="desk-paper wide"><header class="board-head"><div><small>건설 의뢰 · 챕터 1</small><h1>${CHAPTER}</h1></div>
       <label>승인 <b>${approvedCount} / 8</b><progress max="8" value="${approvedCount}"></progress></label></header>
       ${progress.storageError ? "<p>이 기기에 기록을 저장할 수 없어요.</p>" : ""}<div class="requests">${cards}</div>
-      <footer>챕터 2 · 3 준비 중 ${button("home","사무소로")}</footer></section>`, actions);
+      <footer>챕터 2 · 3 준비 중</footer></section>`, actions);
   }
   function commission(id) {
     if (!progress.canEnter(id)) return;
     if (id === FREE) return startEditor(id);
     const m = missionById(id);
+    activeId=id;
+    if(!visited.has(id)) sound("arrival");
     const key = "mission-" + String(m.order).padStart(2,"0");
     const sender = senders[m.order-1];
     const frame = name => asset(`npc/${key}/${name}.png`);
@@ -118,10 +134,11 @@ export function createOffice(progress, enter) {
       ${m.approval.verticalLimitM ? `<li>${icon("limit")}<span>허용 처짐 <b>${(m.approval.verticalLimitM*1000).toLocaleString("ko-KR")} mm 이내</b></span></li>` : ""}</ol>
       <div class="budget">권장 예산 <strong>${m.budget}</strong> 단위</div></div></div>
       <strong class="accept-stamp" role="status" hidden>수락 완료</strong>
-      <footer>${button("list","← 의뢰 목록")}<div class="signature">${sender} 서명 <span aria-hidden="true">직인</span></div>${button("accept","의뢰 수락 ▸")}</footer></article></div>`, actions);
+      <footer><div class="signature">${sender} 서명 <span aria-hidden="true">직인</span></div>${button("accept","의뢰 수락 ▸")}</footer></article></div>`, actions);
     function animate() {
       const speaking = count < m.background.length;
       if (speaking) count++;
+      if(speaking && count%6===1) sound("talk");
       root.querySelector(".speech").textContent = m.background.slice(0,count);
       const pose = speaking && tick % 6 < 3 ? "talk" : !reduced.matches && tick % 72 < 2 ? "blink" : "idle";
       const portrait = root.querySelector(".portrait");
@@ -133,13 +150,22 @@ export function createOffice(progress, enter) {
   }
   function tools(m) {
     const fresh = m.allowedTools.filter(id=>!progress.seen(id));
-    if (!fresh.length) return startEditor(m.id);
-    const items = fresh.map(id=>`<li><svg viewBox="0 0 100 52" aria-hidden="true" class="demo ${id}"><path d="${stroke[id]}"/></svg>
+    if (!fresh.length) return site(m.id);
+    const items = fresh.map(id=>`<li>${toolDiagram(id)}
       <div><strong>${TOOLS[id].name}</strong> <small lang="en">${english[id]}</small><p>${TOOLS[id].role} ${TOOLS[id].use}</p></div></li>`).join("");
     page("tools", `<article class="desk-paper parchment"><small>현장 안내서</small><h1>새로 열린 도구</h1><ul>${items}</ul>
-      ${button("use","사용해 보기 →")}</article>`, {use:()=>{progress.acknowledge(fresh); startEditor(m.id);}});
+      ${button("use","사용해 보기 →")}</article>`, {use:()=>{progress.acknowledge(fresh); site(m.id);}});
+  }
+  function site(id) {
+    if(id===FREE) return home();
+    const m=missionById(id);
+    activeId=id;
+    page("site",`<section class="site-view" style="background-image:url('${asset("backgrounds/mission-"+String(m.order).padStart(2,"0")+".webp")}')">
+      <div><small>건설 현장 · 의뢰 ${m.order}</small><h1>${m.title}</h1><p>${m.spanM} m · ${m.request}</p>${button("build","✎ 설계 시작")}</div></section>`,
+      {build:()=>startEditor(id)});
   }
   function letter() {
+    sound("arrival");
     page("letter", `<article class="desk-paper"><img class="envelope" src="${asset("letters/letter-open.png")}" alt="열린 봉투">
       ${button("read","편지 꺼내기")}</article>`, {read:()=>page("paper", `<article class="letter-sheet" style="background-image:url('${asset("letters/letter-paper.png")}')">
       <h1>설계사님께</h1><p>여덟 개의 다리로 우리 도시의 길을 이어 주셔서 감사합니다. 시민들의 마음을 담아 첫 로제트를 보냅니다.</p><p>도시 시장 드림</p>
@@ -149,11 +175,18 @@ export function createOffice(progress, enter) {
     page("reward", `<article class="desk-paper reward"><img src="${asset("rewards/rosette-01.png")}" alt="첫 로제트">
       <small>CHAPTER CLEAR · 8/8</small><h1>새로운 길을 열다</h1><p>여덟 의뢰를 승인받아 자유 설계가 열렸어요.</p>
       ${score ? `<p>총 ${score.total}점 · 경제성 ${score.economy} · 강도 ${score.strength} · 안정성 ${score.service}</p><p>설계의 비밀 · ${m.knowledge}</p>` : ""}
-      ${button("letter","시장의 축하 편지")} ${button("home","사무소로")}</article>`, {home,letter});
+      ${button("letter","시장의 축하 편지")}</article>`, {letter:()=>{letterBack=()=>reward(score,m);letter();}});
   }
-  scene("title", `<div class="title-start">${button("start","게임 시작 ▸")}</div>`, {start:()=>page("demo",
+  function title(){scene("title", `<div class="title-start">${button("start","게임 시작 ▸")}</div>`, {start:demo});}
+  function demo(){page("demo",
     `<article class="desk-paper"><small>교량 설계 사무소</small><h1>로컬 데모</h1><p>이 브라우저에 승인 기록을 저장합니다. 로그인과 닉네임·학급 연결은 준비 중입니다.</p>
     ${progress.seen("road") || progress.approved(MISSIONS[0].id)
-      ? button("home","사무소 입장") : button("tutorial","처음 이용 안내") + " " + button("home","건너뛰고 입장")}</article>`, {home,tutorial})});
-  return {home, commission, celebrate:reward};
+      ? button("home","사무소 입장") : button("tutorial","처음 이용 안내") + " " + button("home","건너뛰고 입장")}</article>`, {home,tutorial:()=>{tutorialBack=demo;tutorial();}});}
+  title();
+  function back(){
+    const routes={demo:title,office:demo,list:home,commission:list,tools:()=>commission(activeId),site:()=>commission(activeId),
+      tutorial:tutorialBack,letter:letterBack,paper:letter,reward:home};
+    routes[root.dataset.screen]?.();
+  }
+  return {home, commission, site, back, celebrate:reward};
 }

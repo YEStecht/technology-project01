@@ -1,7 +1,10 @@
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
-import { createOffice } from "./office.js";
+import { createOffice, toolDiagram } from "./office.js";
+import {installControls, sound} from "./game-controls.js";
+import {setupWorkbench, learningCard, axialColor, cleanPointerRoundoff} from "./workbench.js";
+import "./workbench.css";
 import {
   addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
@@ -33,6 +36,8 @@ const progress = createProgress(localProgressRepository({
 let mission = MISSIONS.find(m => progress.canEnter(m.id) && !progress.approved(m.id))
   ?? MISSIONS.findLast(m => progress.canEnter(m.id));
 let history;
+const drafts = new Map();
+let showForces = true;
 let freeCounts = { ...DEFAULT_TRAFFIC };
 const alreadySnapped = { snap: false };
 let design;
@@ -76,7 +81,10 @@ const hintVisibility = createHintVisibility({
 const nodeById = (id) => design.nodes.find((node) => node.id === id);
 const number = (value, digits = 1) => Number(value.toFixed(digits)).toString();
 const clientPoint = (event) => ({ x: event.clientX, y: event.clientY });
-const worldPoint = (point) => pointerPoint(svg.getScreenCTM(), point);
+const worldPoint = point => {
+  const {x,y}=pointerPoint(svg.getScreenCTM(),point);
+  return {x:cleanPointerRoundoff(x),y:cleanPointerRoundoff(y)};
+};
 const pickRadius = (pointer) => pointerRadius(svg.getScreenCTM(), pointer.type, true);
 const towerSeats = () => mission ? mission.towerSeats ?? [] : FREE_TOWER_SEATS;
 const staySnap = (p, options) => cableSnap(design,worldPoint(p),{
@@ -140,7 +148,8 @@ function renderAnalysis() {
   quick.dataset.state = panel.dataset.state = state;
   quick.textContent = status;
   const record = experiment?.record;
-  $("#result-summary").textContent = completed && record
+  const hasAnalysis = record?.frame.result.analysisStatus==="completed";
+  $("#result-summary").textContent = completed && hasAnalysis
     ? `${status} 최대 위험도 ${number(record.maxRisk * 100)}% · 최대 수직 변형 ${number(record.maxDeflection * 1000, 2)} mm`
     : status;
   if (completed && Number.isFinite(record?.peakToolForceN)) {
@@ -155,9 +164,21 @@ function renderAnalysis() {
   $("#failure-reasons").replaceChildren();
   if (failed && record?.frame.active.length) {
     const sites = record.frame.active.map(v => `${trafficNames.get(v.type)} ${number(v.distance, 2)} m (${v.memberId})`);
-    $("#failure-reasons").append(listItem(`중단 위치 · ${sites.join(" / ")}`));
+    $("#failure-reasons").append(listItem(`중단 ${number(record.frame.time,2)}초 · ${sites.join(" / ")}`));
   }
   if (failed) renderHintText();
+  if(failed && experiment.inspect) {
+    const hints=selectFailureHints(result);
+    $("#failure-reasons").append(listItem(hints[0]?.hint ?? "지지점과 통행 경로를 확인하세요."));
+    if(hasAnalysis) {
+      const limit=mission?.approval.verticalLimitM??EXPERIMENT.verticalLimitM;
+      $("#failure-reasons").append(listItem(`최대 처짐 ${number(record.maxDeflection*1000,3)} mm / 허용 ${number(limit*1000,3)} mm`));
+      for(const d of result.failureDetails??[]) if(Number.isFinite(d.utilization)) {
+        $("#failure-reasons").append(listItem(`${d.memberId} · ${number(d.utilization*100,1)}% / 허용 100%`));
+      }
+      if(mission?.approval.minForceN) $("#failure-reasons").append(listItem(`요구 전달력 ${mission.approval.minForceN/1000} kN 이상`));
+    }
+  }
 }
 
 function memberInfo(forces, utilization) {
@@ -207,8 +228,7 @@ function renderStructure() {
     const force = forces.get(member.id);
     const ratio = utilization.get(member.id);
     const classes = ["member", memberType(member)];
-    if (force) classes.push(`is-${force.type}`);
-    if (road && force?.type === "zero" && Math.abs(force.moment) > 1e-6) classes.push("is-bending");
+    if (force && showForces) classes.push(`is-${force.type}`);
     if (risks.has(member.id)) classes.push("is-failed");
     if (ratio?.code === "bending_strength" && ratio.utilization > 1) classes.push("is-bending-failed");
     if (isSelected("member", member.id)) members.push(line(a, b, `selection-outline ${road ? "road" : "truss"}`));
@@ -224,29 +244,31 @@ function renderStructure() {
       shape = `M${a.x} ${a.y}Q${center.x} ${center.y+sag} ${b.x} ${b.y}`;
       classes.push("is-slack");
     }
-    if (failed && ratio?.code === "buckling" && ratio.utilization > 1) {
+    const broken = failed && !experiment?.inspect && ratio?.utilization>1;
+    if (broken && ["compression_strength","buckling"].includes(ratio.code)) {
       const length = memberLength(a, b);
       shape = `M${a.x} ${a.y}Q${center.x - 14 * (b.y - a.y) / length} ${center.y + 14 * (b.x - a.x) / length} ${b.x} ${b.y}`;
-    } else if (failed && ratio?.code === "tension_strength" && ratio.utilization > 1) {
+    } else if (broken && ratio.code === "tension_strength") {
       const dx = b.x - a.x, dy = b.y - a.y;
       shape = `M${a.x} ${a.y}l${dx * 0.43} ${dy * 0.43}M${a.x + dx * 0.57} ${a.y + dy * 0.57}L${b.x} ${b.y}`;
+      if(member.type==="cable") classes.push("recoil");
     }
     if (failed || Math.max(ratio?.utilization ?? 0, ratio?.deflectionRatio ?? 0) >= 0.8) {
       hotNodes.add(from.id);
       hotNodes.add(to.id);
       members.push(svgElement("path", { d: shape, class: "risk-outline" }));
     }
-    members.push(svgElement("path", { d: shape, class: classes.join(" "),
+    members.push(svgElement("path", { d: shape, class: classes.join(" "), ...(force && showForces && {style:`stroke:${axialColor(force)}`}),
       "data-member-id": member.id, ...(ratio && { "data-utilization": ratio.utilization }) }));
-    if (failed) {
-      const failure = analysisResult.failureDetails.filter(f => f.memberId === member.id)
+    if (failed || Math.max(ratio?.utilization??0,ratio?.deflectionRatio??0)>=.8) {
+      const failure = (analysisResult.failureDetails??[]).filter(f => f.memberId === member.id)
         .sort((a, b) => b.utilization - a.utilization)[0];
       const t = failure?.position ?? 0.5;
       const mid = road ? displaced({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t },
         force?.profile?.find(p => p.position === t)) : center;
       const marker = svgElement("g", {
         class: "warning-marker", "data-hint-member-id": member.id, role: "button", tabindex: 0,
-        "aria-label": `${member.id} 구간 실패 원인 보기`,
+        "aria-label": `${member.id} 구간 ${failed?"실패 원인":"위험도"} 보기`,
       });
       marker.append(circle(mid, 14, "warning-dot"), svgElement("text", { x: mid.x, y: mid.y + 7 }, "!"));
       warnings.push(marker);
@@ -288,7 +310,16 @@ function render() {
   badge.textContent = locked ? "통행 실험" : roadConnected ? "도로 연결" : "설계 중";
   badge.classList.toggle("is-ready", roadConnected);
   const finished = experiment?.phase === "finished";
+  const phase=!experiment?"design":!finished?"test":experiment.inspect?"inspect":"result";
+  $(".game-shell").dataset.phase=phase;
+  $("#analysis-result").hidden=!finished;
+  $("#result-title").textContent=experiment?.inspect?"실패 순간 · 원인 분석":analysisResult?.passed ? "설계 승인 / APPROVED":"승인 실패 / FAILED";
+  $("#inspect-failure").hidden=!finished || !!analysisResult?.passed || !!experiment?.inspect;
+  $("#analysis-note").hidden=!experiment?.inspect;
+  $("#secret-card").hidden=!experiment?.first;
+  if(experiment?.first) $("#secret-card").innerHTML=learningCard(mission);
   $("#run-analysis").disabled = !roadConnected || !Object.values(inventory.counts).some(Boolean) || (locked && !finished);
+  $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
   $("#run-analysis").textContent = finished ? "▶ 다시 실험" : "▶ 통행 실험";
   $("#exit-test").hidden = !locked;
   $("#exit-test").textContent = finished ? "설계 수정" : "실험 취소";
@@ -297,7 +328,7 @@ function render() {
   $("#undo-design").disabled = locked || !history.canUndo;
   $("#redo-design").disabled = locked || !history.canRedo;
   $("#reset-design").disabled = locked || (!design.members.length && !design.piers.length);
-  document.querySelectorAll("[data-tool]").forEach(button => {
+  document.querySelectorAll("button[data-tool]").forEach(button => {
     const id = button.dataset.tool;
     const state = toolState(id, progress.toolOrder, mission);
     button.dataset.access = state;
@@ -309,6 +340,7 @@ function render() {
   inventory.lock(locked || Boolean(mission));
   showCost(design, mission);
   showScore(experiment?.record?.score, experiment?.first, mission, progress);
+  if(experiment?.firstChapterCompletion) $("#next-mission").textContent="챕터 완료 · 편지 보기";
   renderAnalysis();
 }
 
@@ -339,7 +371,10 @@ function edit(perform, label) {
 function commitEdit(operation, label) {
   if (experiment) return;
   const result = history.apply(operation);
-  if (result.ok) updateDesign(result.design, label);
+  if (result.ok) {
+    updateDesign(result.design, label);
+    sound(tool==="erase"?"erase":tool==="pier"?"pier":"place");
+  }
   else guide(result.message, true);
   return result.ok;
 }
@@ -360,6 +395,7 @@ function selectTarget(target, warning = false) {
   } else guide("부재 구간이나 교각을 눌러 선택하세요.");
   render();
   if (warning) hintVisibility.reopen();
+  if(target && (!experiment || experiment.inspect)) guide($("#member-info").textContent);
 }
 
 function renderSnap(snap) {
@@ -397,7 +433,7 @@ function moveArch(pointer) {
     archPreview(drag.snap);
   } else if (drag.adjust) {
     if (Math.abs(pointer.y-drag.from.y) >= 3) drag.adjusted = true;
-    archDraft.y = Math.max(40,Math.min((archDraft.start.y + archDraft.end.y) / 2, worldPoint(pointer).y + drag.offsetY));
+    archDraft.y = cleanPointerRoundoff(Math.max(40,Math.min((archDraft.start.y + archDraft.end.y) / 2, worldPoint(pointer).y + drag.offsetY)));
     archPreview();
   }
 }
@@ -698,6 +734,7 @@ function setTool(next) {
   selected = null;
   hoverCable = null;
   tool = next;
+  message.dataset.toolLabel=TOOLS[next].name.split(" · ")[0];
   svg.dataset.activeTool = next;
   document.querySelectorAll("button[data-tool]").forEach((button) => {
     const active = button.dataset.tool === next;
@@ -726,9 +763,9 @@ function showTools() {
   const entries = ids => ids.map(id => {
     const { name, role, use } = TOOLS[id];
     const li = listItem("");
+    li.insertAdjacentHTML("afterbegin",toolDiagram(id));
     const term = document.createElement("strong");
     term.textContent = name;
-    if (id === "rib") li.append(ribIcon());
     li.append(term, ` · ${role} ${use}`);
     return li;
   });
@@ -771,7 +808,7 @@ $("#toggle-grid").addEventListener("click", (event) => {
   const grid = svg.querySelector(".grid");
   const visible = grid.classList.toggle("is-hidden") === false;
   event.currentTarget.setAttribute("aria-pressed", visible);
-  event.currentTarget.textContent = visible ? "격자 표시" : "격자 숨김";
+  event.currentTarget.textContent = visible ? "▦ 격자" : "▦ 격자 끔";
 });
 
 function zoomFromCenter(factor) {
@@ -808,6 +845,18 @@ $("#peak-state").onclick = () => {
   $("#peak-state").textContent = experiment.showPeak ? "도착 순간" : "최대 위험 순간";
 };
 $("#exit-test").onclick = leaveExperiment;
+$("#redesign").onclick=leaveExperiment;
+$("#forces").onclick=()=>{
+  showForces=!showForces;
+  $("#forces").setAttribute("aria-pressed",String(showForces));
+  $("#forces").textContent=showForces?"힘 보기 ✓":"힘 보기 끔";
+  renderStructure();
+};
+$("#inspect-failure").onclick=()=>{
+  experiment.inspect=true;
+  render();
+  hintVisibility.reopen();
+};
 $("#run-analysis").onclick = () => {
   if (experiment) leaveExperiment();
   pointers.reset();
@@ -848,7 +897,12 @@ $("#run-analysis").onclick = () => {
     $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
     if (done) {
       render();
-      if (experiment.firstChapterCompletion) office.celebrate(record.score, mission);
+      if(frame.result.passed) sound("approved");
+      else {
+        const damage=frame.result.failureDetails?.some(d=>["buckling","tension_strength","compression_strength","bending_strength"].includes(d.code));
+        if(damage) sound("break");
+        sound("fail");
+      }
       if (!frame.result.passed) hintVisibility.close();
     } else renderStructure();
   }, error => {
@@ -859,6 +913,7 @@ $("#run-analysis").onclick = () => {
     guide(error.failureReasons[0], true);
     render();
     hintVisibility.close();
+    sound("fail");
   }, mission?.id ?? FREE, progress.toolOrder);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
@@ -873,7 +928,7 @@ svg.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
-  if ($(".game-shell").hidden) return;
+  if ($(".game-shell").hidden || $("#notebook").open) return;
   if (event.key === "Escape" && archDraft) { pointers.reset(); return; }
   if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
@@ -891,30 +946,46 @@ function enter(id) {
   pointers.reset();
   cancelDrag();
   if (!mission) freeCounts = { ...inventory.counts };
+  if(history) drafts.set(mission?.id??FREE,{history,view,tool,allowFirstRoad});
+  const saved=drafts.get(id);
   mission = missionById(id);
   $("#limit-mm").textContent = number((mission?.approval.verticalLimitM ?? EXPERIMENT.verticalLimitM) * 1000, 3);
   inventory.setCounts(mission?.traffic ?? freeCounts);
-  history = createEditHistory(initialDesign(mission));
+  history = saved?.history ?? createEditHistory(initialDesign(mission));
   design = history.design;
   selected = null;
-  allowFirstRoad = true;
+  allowFirstRoad = saved?.allowFirstRoad ?? true;
+  const art=$("#scene-art");
+  if(mission) art.setAttribute("href",import.meta.env.BASE_URL+"assets/backgrounds/mission-"+String(mission.order).padStart(2,"0")+".webp");
+  else art.removeAttribute("href");
   invalidateAnalysis();
   showTools();
   showChoices(progress, id);
   showBrief(mission, progress);
-  showView(mission ? FIT_VIEW : BUILD_VIEW);
-  setTool("road");
+  const compact=mission && matchMedia("(orientation:landscape) and (max-height:540px)").matches;
+  showView(saved?.view ?? (compact ? {x:0,y:148,width:960,height:352} : mission ? FIT_VIEW : BUILD_VIEW));
+  setTool(saved?.tool ?? "road");
 }
+setupWorkbench();
+installControls();
 const office = createOffice(progress, enter);
 function openCommission(id) {
+  $("#notebook").close();
   leaveExperiment();
   pointers.reset();
   office.commission(id);
 }
 $("#mission-select").onchange = event => openCommission(event.target.value);
-$("#next-mission").onclick = () => openCommission(MISSIONS[mission.order]?.id ?? FREE);
+$("#next-mission").onclick = () => {
+  if(experiment?.firstChapterCompletion) {
+    const score=experiment.record.score;
+    leaveExperiment();sound("chapter");office.celebrate(score,mission);
+  } else openCommission(MISSIONS[mission.order]?.id ?? FREE);
+};
 $("#back-office").onclick = () => {
-  leaveExperiment();
+  if($(".game-shell").hidden) return office.back();
+  if(experiment?.firstChapterCompletion) return $("#next-mission").click();
+  if(experiment) return leaveExperiment();
   pointers.reset();
-  office.home();
+  office.site(mission?.id??FREE);
 };

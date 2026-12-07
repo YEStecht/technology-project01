@@ -34,6 +34,7 @@ async function evaluate(expression) {
 }
 async function wait(expression) {
   for(let i=0;i<120;i++) {
+    if(errors.length) throw Error(errors[0]);
     if(await evaluate(expression)) return;
     await delay(100);
   }
@@ -49,6 +50,9 @@ async function click(selector) {
 const action = id => click(`[data-action="${id}"]`);
 async function capture(name) {
   const dimensions = await evaluate("({width:innerWidth,height:innerHeight})");
+  await evaluate("document.fonts.ready.then(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))))");
+  const extent=await evaluate("({w:document.documentElement.scrollWidth,h:document.documentElement.scrollHeight})");
+  assert(extent.w<=dimensions.width && extent.h<=dimensions.height,JSON.stringify({name,dimensions,extent}));
   if (dimensions.width > dimensions.height && ["title","office","completed-office","list","commission"].includes(name)) {
     await evaluate("document.fonts.ready.then(()=>true)");
     const layout = await evaluate(`(()=>{
@@ -81,11 +85,11 @@ async function capture(name) {
   await writeFile(join(process.env.BRIDGE_QA_IMAGES,dimensions.width+"-"+name+".jpg"),Buffer.from(data,"base64"));
 }
 const mouse = (type,x,y) => cdp("Input.dispatchMouseEvent",{type,x,y,button:"left",buttons:type==="mouseReleased"?0:1,clickCount:1});
-async function draw(from,to=from) {
-  const point = x => evaluate(`(()=>{const svg=document.querySelector('#bridge-editor');svg.scrollIntoView({behavior:'instant',block:'center'});return new DOMPoint(${x},320).matrixTransform(svg.getScreenCTM()).toJSON()})()`);
-  const a=await point(from), b=await point(to);
+const point = (x,y) => evaluate(`new DOMPoint(${x},${y}).matrixTransform(document.querySelector('#bridge-editor').getScreenCTM()).toJSON()`);
+async function draw(from,to=from,y=320,endY=y) {
+  const a=await point(from,y), b=await point(to,endY);
   await mouse("mousePressed",a.x,a.y);
-  if(from!==to) await mouse("mouseMoved",b.x,b.y);
+  if(from!==to || y!==endY) await mouse("mouseMoved",b.x,b.y);
   await mouse("mouseReleased",b.x,b.y);
 }
 async function run() {
@@ -100,7 +104,23 @@ async function accept(expectTools) {
   await action("accept");
   assert(await evaluate("document.querySelector('.accept-stamp')?.checkVisibility()"),"acceptance stamp");
   if(expectTools) {await screen("tools"); await capture("tools"); await action("use");}
+  await screen("site");await capture("site");await action("build");
   await wait("document.querySelector('.game-shell').checkVisibility()");
+  await capture("design");
+}
+const tool=id=>click(`[data-tool="${id}"]`);
+async function arch(left,right,base,rise) {
+  await tool("rib"); await draw(left,left,base); await draw(right,right,base);
+  const mid=(left+right)/2,initial=base-(right-left)/4;
+  // Approach from five units above the handle so the final drag registers even at its preset height.
+  const a=await point(mid,initial),b=await point(mid,base-rise),c=await point(mid,initial-16);
+  await mouse("mousePressed",a.x,a.y);await mouse("mouseMoved",c.x,c.y);await mouse("mouseMoved",b.x,b.y);await mouse("mouseReleased",b.x,b.y);
+}
+async function stays(height,anchors) {
+  await tool("tower");
+  for(const x of [320,640]) await draw(x,x,440,height);
+  await tool("cable");
+  for(const [tower,deck] of anchors) await draw(tower,deck,height,320);
 }
 async function desk() {
   await screen("title"); await capture("title"); await action("start"); await screen("demo"); await action("home");
@@ -137,39 +157,95 @@ try {
   await checkRenderedFonts();
   await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   assert(await evaluate("document.querySelector('[data-action=\"ch1-2\"]').disabled"));
-  await action("ch1-1"); await accept(true); await draw(360,600); await run();
-  await wait("document.querySelector('#mission-score').innerText.includes('설계의 비밀')");
+  await click("#fullscreen"); await wait("!!document.fullscreenElement");
+  await action("ch1-1"); await accept(true);
+  assert(await evaluate("!!document.fullscreenElement"));
+  await capture("fullscreen");await click("#fullscreen");await wait("!document.fullscreenElement");
+  await click("#sound-switch");
+  await cdp("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+  const a=await point(360,320), b=await point(540,280);
+  const finger=(id,p,dx=0)=>({id,x:p.x+dx,y:p.y});
+  const touch=(type,touchPoints)=>cdp("Input.dispatchTouchEvent",{type,touchPoints});
+  await touch("touchStart",[finger(1,a)]);
+  await touch("touchMove",[finger(1,a,12)]);
+  await touch("touchStart",[finger(1,a,12),finger(2,b)]);
+  await touch("touchMove",[finger(1,a),finger(2,b,25)]);
+  await touch("touchEnd",[]);
+  await touch("touchStart",[finger(1,a)]);await touch("touchCancel",[]);
+  assert.equal(await evaluate("document.querySelector('#road-count').textContent"),"0");
+  await click("#fit-view");await cdp("Emulation.setTouchEmulationEnabled",{enabled:false});
+  await click("#zoom-in");await tool("pan");await draw(440,480,260,280);await tool("road");
+  await draw(360,600);await click("#fit-view"); await click("#back-office"); await screen("site"); await action("build");
+  assert.equal(await evaluate("document.querySelector('#road-count').textContent"),"1");
+  await click("#mentor");await click('[data-tab="tools"]');await capture("mentor");await click("#close-book");
+  await run();
+  await wait("document.querySelector('#secret-card').checkVisibility() && !document.querySelector('#mission-score').hidden");
+  await capture("approved");await click("#redesign");await run();await wait("!document.querySelector('#mission-score').hidden");
+  assert(await evaluate("document.querySelector('#secret-card').hidden"));
   await click("#next-mission"); await accept(true);
   assert.match(await evaluate("document.querySelector('#design-title').innerText"), /자전거/);
-  await click("#back-office"); await action("list"); await action("ch1-1"); await accept(false);
-  await draw(360,600); await run(); await wait("!document.querySelector('#mission-score').hidden");
-  assert.doesNotMatch(await evaluate("document.querySelector('#mission-score').innerText"), /설계의 비밀/);
-  console.log("M1 first approval, M2 tools, M1 retry passed");
-  // Set up only the seven prerequisite approvals in the disposable browser context.
-  await evaluate(`(()=>{const k="bridge-challenge.chapter1.v1",p=JSON.parse(localStorage[k]);p.approved=Array.from({length:7},(_,i)=>"ch1-"+(i+1));localStorage[k]=JSON.stringify(p)})()`);
-  await cdp("Page.reload"); await desk(); await action("ch1-8"); await accept(true);
+  await draw(280,480);await draw(480,680);await run();await wait("document.querySelector('#analysis-result').dataset.state==='failure'");
+  await capture("failed");await click("#inspect-failure");await capture("analysis");await click("#redesign");
+  assert.equal(await evaluate("document.querySelector('#road-count').textContent"),"2");
+  await tool("pier");await draw(480);await run();
+  for(const n of [3,4,5,6,7,8]){
+    await click("#next-mission");await accept([3,5,7].includes(n));
+    if(n===8) break;
+    if(n===3 || n===4){
+      const y=n===3?240:400;
+      await draw(240,480);await draw(480,720);await tool("truss");
+      await draw(240,480,320,y);await draw(480,720,y,320);await draw(480,480,y,320);
+    }else if(n===5 || n===6){
+      await draw(320,480);await draw(480,640);
+      if(n===5) await arch(360,600,400,40);else await arch(320,640,320,80);
+    }else{
+      for(let x=160;x<800;x+=160) await draw(x,x+160);
+      await stays(240,[[320,400],[320,240],[640,560],[640,720]]);
+    }
+    await run();await wait("document.querySelector('.game-shell').dataset.phase==='result'");
+    assert(await evaluate("!document.querySelector('#mission-score').hidden"),"M"+n+": "+await evaluate("document.querySelector('#result-summary').innerText"));
+    console.log("M"+n+" approved");
+  }
   for(let x=120;x<840;x+=120) await draw(x,x+120);
-  await click('[data-tool="pier"]'); await draw(280); await draw(680);
-  await run(); await screen("reward"); await capture("reward"); await action("letter"); await action("read"); await capture("letter"); await action("home");
+  await arch(200,760,400,80);await stays(200,[[320,200],[320,440],[640,520],[640,760]]);
+  await tool("pier");await draw(240);await tool("truss");await draw(200,280,400,320);
+  await capture("mixed-design");await evaluate("document.querySelector('#traffic-speed').value='1'");await click("#run-analysis");
+  await wait("document.querySelector('#traffic-layer').childElementCount>0");
+  await capture("passage");
+  await click("#forces");await click("#forces");await evaluate("document.querySelector('#traffic-speed').value='instant'");
+  await click("#next-mission");await screen("reward"); await capture("reward"); await action("letter"); await action("read"); await capture("letter"); await action("home");
   await capture("completed-office");
-  await action("reward"); await action("home"); await action("free");
+  await action("reward"); await click("#back-office"); await action("free");
   await wait("document.querySelector('#design-title').textContent === '자유 설계'");
-  for(const [width,height] of [[844,390],[667,375]]) {
-    await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+  for(const [width,height] of [[1366,768],[1920,1080],[844,390],[667,375]]) {
+    await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<900});
     await cdp("Page.reload"); await desk();
     if(width===667) {
       for(let i=1;i<8;i++) {
-        await action("ch1-"+i); await action("skip"); await capture("commission"); await action("list");
+        await action("ch1-"+i); await action("skip"); await capture("commission"); await click("#back-office");
       }
     }
     await action("ch1-8"); await accept(false);
+    if(width===667){
+      const a=await point(120,320),b=await point(360,320);
+      await cdp("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
+      await touch("touchStart",[finger(1,a)]);await touch("touchMove",[finger(1,b)]);await touch("touchEnd",[]);
+      assert.equal(await evaluate("document.querySelector('#road-count').textContent"),"1");
+      await cdp("Emulation.setTouchEmulationEnabled",{enabled:false});
+      await draw(360,600);await draw(600,840);
+      const before=await point(360,320);await run();
+      await wait("document.querySelector('.game-shell').dataset.phase==='result'");
+      const after=await point(360,320);
+      assert(Math.hypot(before.x-after.x,before.y-after.y)<1,"test transition moved bridge coordinates");
+      await click("#inspect-failure");await capture("analysis");await click("#redesign");
+    }
   }
   const loaded = await evaluate("[...document.fonts].filter(f=>f.status==='loaded').map(f=>f.family)");
   for (const family of ["Office Jua","Office Do Hyeon","Office Galmuri"]) assert(loaded.some(f=>f.includes(family)),family);
-  await click("#back-office");
+  for(let i=0;i<4;i++) await click("#back-office");
   await cdp("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await capture("portrait-office");
-  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.rotate-note').checkVisibility()"));
+  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.rotate-tip').checkVisibility() && document.querySelector('#sound-switch').getAttribute('aria-pressed')==='false'"));
   await action("list"); await action("ch1-8"); await accept(false);
   assert(await evaluate("document.querySelector('#design-title').textContent.includes('도시')"));
   const decoded = await evaluate(`(async()=>{

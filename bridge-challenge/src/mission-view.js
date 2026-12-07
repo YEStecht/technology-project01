@@ -44,6 +44,8 @@ export function showBrief(m, progress) {
     TRAFFIC.filter((t) => m.traffic[t.id])
       .map((t) => `${t.name} × ${m.traffic[t.id]}`)
       .join(", ");
+  $("#hud-traffic").textContent=m?`${m.spanM} m · ${traffic}`:"자유 편성 · 노트에서 차량 선택";
+  $("#dimension").textContent=m?`├────  경간 ${m.spanM} m  ────┤`:"격자 1칸 = 1 m";
   $("#mission-advice").textContent = m
     ? `경간 ${m.spanM} m · 지정 통행 ${traffic} · 추천 도구 ${m.tools.join(", ")}. ${m.hint} ` +
       (m.terrain.pierZones.length && (!m.allowedTools || m.allowedTools.includes("pier"))
@@ -121,14 +123,15 @@ export function showCost(design, m) {
   const meter = $("#budget-meter");
   meter.hidden = !m;
   $("#budget-label").textContent = m ? `권장 ${fmt(m.budget)} · ${fmt((100 * cost) / m.budget)}% 사용` : "";
+  $(".budget-strip").classList.toggle("over-budget",Boolean(m && cost>m.budget));
+  if(m && cost>m.budget) $("#budget-label").textContent+=" ⚠ 초과";
   if (m) meter.value = Math.min(100, (100 * cost) / m.budget);
 }
 export function showScore(score, first, m, progress) {
   const label = $("#mission-score");
   label.hidden = !score;
   label.textContent = score
-    ? `총 ${score.total} / 1000점 · 경제성 ${score.economy}/300 · 튼튼함 ${score.strength}/400 · 통행 안정성 ${score.service}/300 · 안전 여유 ${fmt(score.safetyMargin * 100)}%` +
-      (first ? ` · 설계의 비밀 · ${m.knowledge}` : "")
+    ? `총 ${score.total} / 1000점 · 경제성 ${score.economy}/300 · 강도 ${score.strength}/400 · 안정성 ${score.service}/300 · 안전 여유 ${fmt(score.safetyMargin * 100)}%`
     : "";
   $("#next-mission").hidden = !score;
   const upcoming = m && !progress.canEnter(MISSIONS[m.order]?.id) && MISSIONS[m.order]?.inDevelopment;

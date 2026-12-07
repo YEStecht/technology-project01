@@ -10,13 +10,19 @@
 </head>
 
 <body>
-  <main id="office-flow" tabindex="-1" aria-label="교량 설계 사무소"></main>
+  <nav class="game-nav" aria-label="게임 조작">
+    <button id="back-office" hidden aria-label="뒤로 가기">‹ 뒤로</button>
+    <span class="rotate-tip">가로로 돌리면 현장이 넓어져요.</span>
+    <button id="sound-switch" aria-label="효과음" aria-pressed="true">♪ 소리</button>
+    <button id="fullscreen" aria-label="전체 화면" aria-pressed="false">⛶ 전체 화면</button>
+  </nav>
+  <div id="office-frame"><main id="office-flow" tabindex="-1" aria-label="교량 설계 사무소"></main></div>
   <main class="game-shell" hidden>
     <section class="design-zone" id="design-zone" aria-labelledby="design-title">
       <header class="design-heading">
         <div>
-          <button id="back-office" type="button">← 사무소</button>
           <h2 id="design-title">교량 설계 에디터</h2>
+          <span id="hud-traffic"></span>
         </div>
         <span class="status-badge" id="connection-status">설계 준비</span>
       </header>
@@ -80,12 +86,14 @@
                 vector-effect="non-scaling-stroke" />
             </pattern>
           </defs>
-          <rect width="960" height="520" fill="#e3f6ff" />
+          <image id="scene-art" width="960" height="520" preserveAspectRatio="xMidYMid slice"/>
           <g id="landscape">
             <rect y="360" width="960" height="160" fill="#ccebd6" />
             <path class="river" d="M160 390 Q240 370 320 390 T480 390 T640 390 T800 390 L800 440 L160 440Z" />
           </g>
           <rect class="grid" x="40" y="40" width="880" height="400" fill="url(#grid)" />
+          <g class="draft-marks" aria-hidden="true"><rect x="24" y="22" width="912" height="470" fill="none" stroke="currentColor"/>
+            <rect x="29" y="27" width="902" height="460" fill="none" stroke="currentColor"/><text id="dimension" x="480" y="477" text-anchor="middle"></text></g>
           <g id="bank-signs">
             <g class="supports" aria-hidden="true">
               <path d="M120 370 l-25 28 h50z" />
@@ -110,7 +118,7 @@
         </svg>
       </div>
 
-      <div class="experiment-strip" id="experiment-strip" hidden><strong id="arrival-count"></strong><span
+      <div class="experiment-strip" id="experiment-strip" hidden><button id="forces" aria-pressed="true">힘 보기 ✓</button><strong id="arrival-count"></strong><span
           id="deformation-key"></span><button id="peak-state" type="button" hidden>최대 위험 순간</button></div>
       <div class="design-footer">
         <div class="design-tools">
@@ -187,6 +195,7 @@
             <button id="zoom-out" type="button">− 축소</button>
             <button id="zoom-in" type="button">＋ 확대</button>
             <button id="fit-view" type="button">전체 보기</button>
+            <button id="mentor">▤ 노트</button>
             <output id="zoom-value" aria-label="화면 배율">100%</output>
           </div>
         </div>
@@ -204,16 +213,19 @@
       <section class="analysis-result" id="analysis-result" data-state="idle" aria-live="polite"
         aria-labelledby="result-title">
         <h3 id="result-title">실험 결과</h3>
+        <div id="secret-card" hidden></div>
         <p id="result-summary">교량을 연결하고 구조해석을 시작해 보세요.</p>
         <p id="mission-score" hidden></p>
         <button id="next-mission" type="button" hidden>다음 미션</button>
+        <button id="inspect-failure">⌕ 원인 분석</button>
+        <button id="analysis-note">▤ 선배 노트</button>
+        <button id="redesign">↶ 다시 설계</button>
         <ul id="failure-reasons"></ul>
         <div class="member-info" id="member-info">화면 이동·관찰 도구로 구간을 누르면 길이를 확인할 수 있어요.</div>
         <div class="force-legend" aria-label="실험 결과 색상 설명">
           <span><i class="tension-swatch"></i>인장: 잡아당기는 힘</span>
           <span><i class="compression-swatch"></i>압축: 누르는 힘</span>
-          <span><i class="bending-swatch"></i>도로 휨</span>
-          <span><i class="failure-swatch"></i>허용 기준 초과</span>
+          <span>회색 · 축력 거의 없음</span><span>! 위험 부재</span>
         </div>
         <p class="buckling-help">좌굴은 가늘고 긴 부재가 압축을 받아 옆으로 휘는 현상이에요.</p>
       </section>
@@ -236,6 +248,11 @@
       </details>
     </section>
   </main>
+  <dialog id="notebook" aria-labelledby="notebook-title">
+    <header><h2 id="notebook-title">선배의 설계 노트</h2><button id="close-book" aria-label="노트 닫기">× 닫기</button></header>
+    <nav aria-label="노트 목차"><button data-tab="advice">설계 조언</button><button data-tab="tools">도구 사용법</button><button data-tab="settings">현장 설정</button></nav>
+    <section id="note-advice"></section><section id="note-tools" hidden></section><section id="note-settings" hidden></section>
+  </dialog>
   <script type="module" src="/src/main.js"></script>
 </body>
 
