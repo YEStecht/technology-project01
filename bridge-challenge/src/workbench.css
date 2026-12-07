@@ -34,6 +34,8 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 .budget-strip meter { height:8px; width:100%; }
 .design-heading .over-budget { background:#ffe29a; }
 .traffic-toolbar { display:flex; flex-wrap:nowrap; gap:5px; align-items:center; margin:0; }
+/* Keep the HUD and SVG viewport stable when the experiment controls appear. */
+.traffic-toolbar #exit-test[hidden] { display:block !important; visibility:hidden; }
 .speed-label { display:grid; font-size:12px; }
 .game-shell #run-analysis,#next-mission,#redesign { background:linear-gradient(#42735a,#305441); color:#fffbe8; }
 .design-canvas { grid-row:2; min-height:0; height:100%; border:4px double #72664d; border-radius:5px;

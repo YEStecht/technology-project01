@@ -147,6 +147,8 @@
 @keyframes draw-guide { 0% {stroke-dashoffset:150} 65%,100% {stroke-dashoffset:0} }
 @media(prefers-reduced-motion:reduce){ .demo path { animation:none; } }
 .envelope,.reward img { max-width:160px; margin:0 auto 1em; }
+.envelope { aspect-ratio:696 / 684; }
+.reward img { aspect-ratio:550 / 706; }
 .reward,[data-screen="letter"] article { text-align:center; }
 .letter-sheet { background-color:#f5dfb7; background-size:100% 100%; padding:clamp(58px,10%,100px) min(8%,80px); }
 .rotate-note { display:none; }

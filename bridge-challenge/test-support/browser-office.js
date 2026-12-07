@@ -147,9 +147,20 @@ try {
   const {targetId} = await cdp("Target.createTarget",{url:"about:blank",browserContextId});
   ({sessionId} = await cdp("Target.attachToTarget",{targetId,flatten:true}));
   await cdp("Runtime.enable");
+  await cdp("Page.enable");
   await cdp("Network.enable");
   await cdp("Network.emulateNetworkConditions",{offline:false,latency:150,downloadThroughput:200000,uploadThroughput:100000});
   await cdp("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  // Count scheduled notes while keeping the browser's audio graph and playback intact.
+  await cdp("Page.addScriptToEvaluateOnNewDocument",{source:`
+    window.scheduledNotes = 0;
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      const result = start.apply(this, args);
+      window.scheduledNotes++;
+      return result;
+    };
+  `});
   await cdp("Page.navigate",{url});
   await screen("title");
   assert(!await evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/npc/') || e.name.includes('/backgrounds/mission-'))"));
@@ -157,11 +168,10 @@ try {
   await checkRenderedFonts();
   await cdp("Network.emulateNetworkConditions",{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
   assert(await evaluate("document.querySelector('[data-action=\"ch1-2\"]').disabled"));
-  await click("#fullscreen"); await wait("!!document.fullscreenElement");
   await action("ch1-1"); await accept(true);
-  assert(await evaluate("!!document.fullscreenElement"));
-  await capture("fullscreen");await click("#fullscreen");await wait("!document.fullscreenElement");
+  assert(await evaluate("window.scheduledNotes > 0"), "interaction scheduled an effect");
   await click("#sound-switch");
+  const mutedNotes = await evaluate("window.scheduledNotes");
   await cdp("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
   const a=await point(360,320), b=await point(540,280);
   const finger=(id,p,dx=0)=>({id,x:p.x+dx,y:p.y});
@@ -177,11 +187,19 @@ try {
   await click("#zoom-in");await tool("pan");await draw(440,480,260,280);await tool("road");
   await draw(360,600);await click("#fit-view"); await click("#back-office"); await screen("site"); await action("build");
   assert.equal(await evaluate("document.querySelector('#road-count').textContent"),"1");
+  await click("#undo-design");
+  assert.equal(await evaluate("document.querySelector('#road-count').textContent"), "0");
+  await click("#redo-design");
+  assert.equal(await evaluate("document.querySelector('#road-count').textContent"), "1");
   await click("#mentor");await click('[data-tab="tools"]');await capture("mentor");await click("#close-book");
   await run();
   await wait("document.querySelector('#secret-card').checkVisibility() && !document.querySelector('#mission-score').hidden");
   await capture("approved");await click("#redesign");await run();await wait("!document.querySelector('#mission-score').hidden");
   assert(await evaluate("document.querySelector('#secret-card').hidden"));
+  assert.equal(await evaluate("window.scheduledNotes"), mutedNotes, "mute suppresses effects");
+  await click("#sound-switch");
+  await wait("window.scheduledNotes > " + mutedNotes);
+  await click("#sound-switch");
   await click("#next-mission"); await accept(true);
   assert.match(await evaluate("document.querySelector('#design-title').innerText"), /자전거/);
   await draw(280,480);await draw(480,680);await run();await wait("document.querySelector('#analysis-result').dataset.state==='failure'");
@@ -264,6 +282,16 @@ try {
   console.log("Local fonts loaded; navigation and acceptance also passed with font downloads blocked");
   assert.deepEqual(errors,[]);
   console.log("M8 editor → real worker approval → chapter reward, letter, rosette and free design passed");
+  await cdp("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+  await click("#fullscreen");
+  await wait("!!document.fullscreenElement");
+  await click("#back-office");
+  await screen("site");
+  assert(await evaluate("!!document.fullscreenElement"));
+  await capture("fullscreen");
+  await click("#fullscreen");
+  await wait("!document.fullscreenElement");
+  assert.deepEqual(errors,[]);
 } finally {
   sessionId = undefined;
   await cdp("Target.disposeBrowserContext",{browserContextId});
