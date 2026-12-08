@@ -43,19 +43,24 @@ export function trafficInventory(container, counter, change, initial = DEFAULT_T
 export function playTraffic(design, counts, speed, onReady, onFrame, onError, modeId = "free", toolOrder) {
   const worker = new Worker(new URL("./traffic-worker.js", import.meta.url), { type: "module" });
   let handle, clock = 0, last, stopped = false;
+  let paused = false, pending, waiting = true;
   function stop() {
     stopped = true;
     cancelAnimationFrame(handle);
     worker.terminate();
   }
   function advance(now) {
+    if (paused || stopped) return;
+    waiting = true;
     const rate = speed();
     if (last !== undefined) clock += Math.min((now - last) / 1000, 0.2) * (rate === "2" ? 2 : 1);
     last = now;
     worker.postMessage({ until: rate === "instant" ? Infinity : clock });
   }
-  worker.onmessage = ({ data }) => {
+  function receive(data) {
     if (stopped) return;
+    waiting = false;
+    if (paused) { pending = data; return; }
     if (data.error) { stop(); onError(data.error); return; }
     if (data.ready) onReady(data);
     else {
@@ -63,7 +68,8 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
       if (data.done) { stop(); return; }
     }
     handle = requestAnimationFrame(advance);
-  };
+  }
+  worker.onmessage = ({data}) => receive(data);
   worker.onerror = () => {
     if (stopped) return;
     stop();
@@ -72,5 +78,20 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
   };
   const { nodes, members, piers } = design;
   worker.postMessage({ design: { nodes, members, piers }, counts, modeId, toolOrder });
-  return stop;
+  return Object.assign(stop, {
+    pause() {
+      paused = true;
+      cancelAnimationFrame(handle);
+      last = undefined;
+    },
+    resume() {
+      if (!paused || stopped) return;
+      paused = false;
+      if (pending) {
+        const data = pending;
+        pending = undefined;
+        receive(data);
+      } else if (!waiting) handle = requestAnimationFrame(advance);
+    },
+  });
 }

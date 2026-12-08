@@ -3,16 +3,16 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#fff8e8" />
   <meta name="description" content="격자 위에 직접 그리는 학생용 교량 설계와 구조해석 게임" />
-  <title>Bridge Challenge</title>
+  <title>Bridge Challenge · DEV v17</title>
 </head>
 
 <body>
   <nav class="game-nav" aria-label="게임 조작">
     <button id="back-office" hidden aria-label="뒤로 가기">‹ 뒤로</button>
-    <span class="rotate-tip">가로로 돌리면 현장이 넓어져요.</span>
+
     <button id="sound-switch" aria-label="효과음" aria-pressed="true">♪ 소리</button>
     <button id="fullscreen" aria-label="전체 화면" aria-pressed="false">⛶ 전체 화면</button>
   </nav>
@@ -82,7 +82,7 @@
           <desc id="canvas-desc">하천 양쪽의 지지점 사이에 도로와 부재를 그리고 교각을 배치합니다.</desc>
           <defs>
             <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-              <path d="M0 40V0H40 M40 0V40H0" fill="none" stroke="#788e9c" stroke-width="1.35"
+              <path d="M0 40V0H40 M40 0V40H0" fill="none" stroke="#788e9c" stroke-width=".7"
                 vector-effect="non-scaling-stroke" />
             </pattern>
           </defs>
@@ -96,11 +96,11 @@
             <rect x="29" y="27" width="902" height="460" fill="none" stroke="currentColor"/><text id="dimension" x="480" y="477" text-anchor="middle"></text></g>
           <g id="bank-signs">
             <g class="supports" aria-hidden="true">
-              <path d="M120 370 l-25 28 h50z" />
-              <path d="M840 370 l-25 24 h50z" />
-              <circle cx="825" cy="400" r="5" />
-              <circle cx="855" cy="400" r="5" />
-              <path class="ground" d="M85 404h70M805 410h70" />
+              <path d="M107 366h26v6h-4v7h-18v-7h-4z" />
+              <path d="M827 366h26v6h-4v7h-18v-7h-4z" />
+              <circle cx="834" cy="382" r="3" />
+              <circle cx="846" cy="382" r="3" />
+              <path class="ground" d="M104 381h32M824 387h32" />
             </g>
             <g class="support-labels" aria-hidden="true">
               <text x="120" y="330">시작</text><text class="support-kind" x="120" y="350">힌지</text>
@@ -254,6 +254,11 @@
     <section id="note-advice"></section><section id="note-tools" hidden></section><section id="note-settings" hidden></section>
   </dialog>
   <script type="module" src="/src/main.js"></script>
+  <dialog id="rotation-gate" aria-labelledby="rotation-title">
+    <h2 id="rotation-title">기기를 가로로 돌려 주세요</h2>
+    <p>가로 화면에서 교량을 설계하고 실험할 수 있어요.</p>
+    <button type="button" hidden>통행 실험 계속</button>
+  </dialog>
 </body>
 
 </html>

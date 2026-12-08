@@ -100,7 +100,7 @@ export function terrainProblem(design, mission) {
   }
   for (const n of nodes.values()) {
     const anchor = supports.find((s) => s.id === n.id);
-    const seat = mission.archSeats?.find(p => memberLength(p,n) < EPS);
+    const seat = (mission.archSeats ?? mission.legacyArchSeats)?.find(p => memberLength(p,n) < EPS);
     const expected = towerRoots.has(n.id) ? { x:true, y:true, rotation:true } : anchor?.restraints ?? (seat && n.restraints ? (seat.restraints ?? { x: true, y: true }) : { y: pierNodes.has(n.id) });
     if (["x", "y", "rotation"].some((k) => Boolean(nodeRestraints(n)[k]) !== Boolean(expected[k]))) {
       return fail("support_invalid", "교각이 없는 절점은 땅에서 받쳐 줄 수 없어요.", n.id);

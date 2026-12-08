@@ -18,9 +18,26 @@ export function setupWorkbench() {
   $("#note-settings").prepend($("#road-guide"),$("#connection-status"));
   const toolNames={road:"도로",truss:"트러스",pier:"교각",rib:"아치",tower:"주탑",cable:"케이블",erase:"지우개"};
   for(const b of document.querySelectorAll(".item-slot")) b.append(toolNames[b.dataset.tool]);
-  for(const [id,label] of Object.entries({"undo-design":"↶ 취소","redo-design":"↷ 다시","toggle-grid":"▦ 격자",
-    "fit-view":"⊡ 맞춤","zoom-out":"− 축소","zoom-in":"＋ 확대"})) $("#"+id).textContent=label;
-  $('[data-tool="pan"]').textContent="✥ 이동";
+  const cameraBar=document.createElement("div");
+  cameraBar.className="camera-bar";
+  cameraBar.setAttribute("role","group");
+  cameraBar.setAttribute("aria-label","편집 및 카메라");
+  for (const [selector, icon, name] of [
+    ["#undo-design","↶","실행 취소"], ["#redo-design","↷","다시 실행"],
+    ['[data-tool="pan"]',"✥","화면 이동"], ["#toggle-grid","▦","격자 표시"],
+    ["#zoom-in","＋","확대"], ["#zoom-out","−","축소"], ["#fit-view","⛶","화면 맞춤"],
+  ]) {
+    const button=$(selector);
+    button.textContent=icon;
+    button.title=name;
+    button.setAttribute("aria-label",name);
+    cameraBar.append(button);
+  }
+  header.after(cameraBar);
+  $(".design-zone").append($("#mentor"));
+  $("#mentor").title="설계 노트";
+  $("#mentor").textContent="▤ 노트";
+  $("#note-settings").prepend($("#hud-traffic"));
   for (const b of book.querySelectorAll("[data-tab]")) b.onclick=()=>{
     for(const tab of book.querySelectorAll("[data-tab]")){
       const active=tab===b;

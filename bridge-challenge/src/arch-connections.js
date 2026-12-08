@@ -74,14 +74,15 @@ export function editConnectedDesign(current, edit, mission) {
     const points = segments.flatMap((s) => [s.a, s.b]).sort((a, b) => a.x - b.x);
     const left = points[0],
       right = points.at(-1);
-    if (mission?.approval.rockSeatsOnly &&
-        !mission.archSeats.every((p, i) => memberLength(p, [left, right][i]) < EPS) &&
+    const requiredEnds = mission?.archOnRoadSupports ? mission.supports : mission?.approval.rockSeatsOnly && mission.archSeats;
+    if (requiredEnds &&
+        !requiredEnds.every((p, i) => memberLength(p, [left, right][i]) < EPS) &&
         !current.members.some(m => m.archId === segments[0].member.archId)) {
-      return {ok:false, code:"arch_seats", message:"도로 아래 표시된 두 암반 교대를 이으세요."};
+      return {ok:false, code:"arch_seats", message:mission.archOnRoadSupports ? "도로 양끝의 받침을 이으세요." : "도로 아래 표시된 두 암반 교대를 이으세요."};
     }
     const bearings = [left, right].map((p) => design.nodes.find((n) => n.id === p.id));
     for (const n of bearings) {
-      const seat = mission?.archSeats?.find(p => memberLength(p, n) < EPS);
+      const seat = (mission?.archSeats ?? mission?.legacyArchSeats)?.find(p => memberLength(p, n) < EPS);
       if (seat) n.restraints = {...(seat.restraints ?? { x: true, y: true })};
     }
     const width = right.x - left.x;

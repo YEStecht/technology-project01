@@ -1,3 +1,4 @@
+import savedLowArch from "./v16-mission-6-low-arch.json" with { type: "json" };
 // Development fixtures use the same construction operations as pointer edits.
 import { automaticArch } from "./automatic-arch.js";
 import { contestDesign } from "./contest-designs.js";
@@ -49,7 +50,9 @@ export function buildFixture(
     tie = false,
   }
 ) {
-  if (automatic) return automaticArch(m, automatic.rise, [0,0,0], false, automatic.lowerSeats ? m.archSeats : undefined);
+  // Replay the archived 977-point design in the historical regression suite.
+  if (automatic?.lowerSeats) return structuredClone(savedLowArch);
+  if (automatic) return automaticArch(m, automatic.rise, [0,0,0]);
   if (contest) return contestDesign(m,contest);
   if (stayed) return stayedDesign(m,stayed);
   let design = initialDesign(m);

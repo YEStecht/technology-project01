@@ -6,6 +6,7 @@ import { createOffice, toolDiagram } from "./office.js";
 import {installControls, sound} from "./game-controls.js";
 import {setupWorkbench, learningCard, axialColor, cleanPointerRoundoff} from "./workbench.js";
 import "./workbench.css";
+import "./game-hud.css";
 import {
   addDesignMember, addPier, addTower, addCable, createEditHistory, FREE_TOWER_SEATS,
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
@@ -323,7 +324,8 @@ function render() {
   $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
   $("#run-analysis").textContent = finished ? "▶ 다시 실험" : "▶ 통행 실험";
   $("#exit-test").hidden = !locked;
-  $("#exit-test").textContent = finished ? "설계 수정" : "실험 취소";
+  $("#exit-test").textContent = finished ? "설계 복귀" : "실험 정지";
+  $("#exit-test").title = $("#exit-test").textContent;
   $("#experiment-strip").hidden = !locked;
   $("#peak-state").hidden = !(finished && experiment.record?.frame.result.passed);
   $("#undo-design").disabled = locked || !history.canUndo;
@@ -404,6 +406,11 @@ function renderSnap(snap) {
 }
 
 function archSnap(pointer) {
+  if (mission?.archOnRoadSupports) {
+    const raw = worldPoint(pointer);
+    const radius = Math.min(GRID_SIZE / 2, nodeMagnetRadius(svg.getScreenCTM(),pointer.type));
+    return { point:mission.supports.find(p => memberLength(p,raw) <= radius) };
+  }
   return editorSnap({nodes:[...design.nodes,...(mission?.archSeats ?? [])],members:[]}, worldPoint(pointer), 0, undefined,
     nodeMagnetRadius(svg.getScreenCTM(),pointer.type),drag?.magnetId);
 }
@@ -430,7 +437,7 @@ function clearArch() {
 function moveArch(pointer) {
   if (!archDraft?.end) {
     drag.snap = archSnap(pointer).point;
-    drag.magnetId = drag.snap.id;
+    drag.magnetId = drag.snap?.id;
     archPreview(drag.snap);
   } else if (drag.adjust) {
     if (Math.abs(pointer.y-drag.from.y) >= 3) drag.adjusted = true;
@@ -441,6 +448,10 @@ function moveArch(pointer) {
 
 function finishArch(pointer) {
   moveArch(pointer);
+  if (!archDraft?.end && !drag.snap) {
+    drag = null;
+    return guide("도로 양끝의 받침을 누르세요.", true);
+  }
   if (!archDraft) {
     if (mission?.approval.rockSeatsOnly && !mission.archSeats.some(p => samePoint(p, drag.snap))) {
       drag = null;
@@ -469,8 +480,9 @@ $("#cancel-arch").onclick = () => { pointers.reset(); guide("시작점을 누르
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
   if (!experiment && !canUse(tool)) return;
-  drag = { tool: experiment ? "pan" : tool, from: pointer, previous: pointer };
-  if (drag.tool === "pan") return;
+  if (experiment && experiment.phase !== "finished") return;
+  drag = { tool: experiment ? "inspect" : tool, from: pointer, previous: pointer };
+  if (drag.tool === "pan" || drag.tool === "inspect") return;
   if (drag.tool === "rib") {
     if (archDraft?.end) {
       const h={x:(archDraft.start.x+archDraft.end.x)/2,y:archDraft.y};
@@ -527,6 +539,7 @@ function dragPoint(pointer) {
 }
 
 function previewDrag(pointer) {
+  if (!drag) return;
   if (drag.tool === "rib") return moveArch(pointer);
   if (drag.tool === "cable") {
     if (!drag.anchor) return previewLayer.replaceChildren();
@@ -552,6 +565,7 @@ function previewDrag(pointer) {
       circle(drag.start,8,"snap-marker attached"),circle(end,9,"snap-marker"));
     return;
   }
+  if (drag.tool === "inspect") return;
   if (drag.tool === "pan") {
     showView(moveView(view, worldPoint(drag.previous), worldPoint(pointer)));
     drag.previous = pointer;
@@ -613,7 +627,7 @@ function finishDrag(pointer) {
   if (!action) return;
   if (action.tool === "rib") return finishArch(pointer);
   const moved = memberLength(action.from, pointer) >= 4;
-  if (action.tool === "pan") {
+  if (action.tool === "pan" || action.tool === "inspect") {
     previewDrag(pointer);
     cancelDrag();
     if (!moved && !experiment) selectTarget(hitDesign(design, worldPoint(pointer), pickRadius(pointer)));
@@ -677,6 +691,7 @@ const pointers = createPointerInteraction({
   finish: finishDrag,
   cancel() { clearArch(); if (tool === "rib" && !experiment) guide("시작점을 누르세요."); },
   navigate(before, after) {
+    if (experiment || tool !== "pan") return;
     const previous = pinchGeometry(before);
     const next = pinchGeometry(after);
     showView(moveView(view, worldPoint(previous.center), worldPoint(next.center), next.distance / previous.distance));
@@ -716,15 +731,6 @@ svg.addEventListener("pointercancel", (event) => pointers.end(readPointer(event)
 svg.addEventListener("lostpointercapture", (event) => pointers.end(readPointer(event), true));
 window.addEventListener("resize", () => pointers.reset());
 screen.orientation?.addEventListener("change", () => pointers.reset());
-svg.addEventListener("wheel", (event) => {
-  event.preventDefault();
-  if (pointers.active) return;
-  const size = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? svg.clientHeight : 1;
-  const at = worldPoint(clientPoint(event));
-  showView(moveView(view, at, at, Math.exp(-event.deltaY * size / 450)));
-  if (archDraft) archPreview(); else cancelDrag();
-}, { passive: false });
-
 function canUse(id) {
   return toolState(id, progress.toolOrder, mission) === "available";
 }
@@ -802,17 +808,24 @@ $("#reset-design").addEventListener("click", () => {
   if (!window.confirm("설치한 구조물을 모두 지울까요?")) return;
   allowFirstRoad = true;
   edit(() => ({ ok: true, design: initialDesign(mission) }), "설계를 초기화했어요.");
-  showView(mission ? FIT_VIEW : BUILD_VIEW);
+  showView(defaultCamera());
   setTool("road");
 });
 $("#toggle-grid").addEventListener("click", (event) => {
   const grid = svg.querySelector(".grid");
   const visible = grid.classList.toggle("is-hidden") === false;
   event.currentTarget.setAttribute("aria-pressed", visible);
-  event.currentTarget.textContent = visible ? "▦ 격자" : "▦ 격자 끔";
+  event.currentTarget.title = visible ? "격자 숨기기" : "격자 표시";
 });
 
+function defaultCamera() {
+  if (!mission) return BUILD_VIEW;
+  return matchMedia("(orientation:landscape) and (max-height:540px)").matches
+    ? {x:0,y:148,width:960,height:352} : FIT_VIEW;
+}
+
 function zoomFromCenter(factor) {
+  if (experiment) return;
   pointers.reset();
   const center = { x: view.x + view.width / 2, y: view.y + view.height / 2 };
   showView(moveView(view, center, center, factor));
@@ -820,10 +833,10 @@ function zoomFromCenter(factor) {
 
 $("#zoom-out").addEventListener("click", () => zoomFromCenter(0.8));
 $("#zoom-in").addEventListener("click", () => zoomFromCenter(1.25));
-$("#fit-view").addEventListener("click", () => { pointers.reset(); showView(FIT_VIEW); });
+$("#fit-view").addEventListener("click", () => { if (!experiment) { pointers.reset(); showView(defaultCamera()); } });
 function leaveExperiment() {
   if (!experiment) return;
-  experiment.stop?.();
+  experiment.playback?.();
   pointers.reset();
   selected = experiment.selection;
   experiment = null;
@@ -863,13 +876,16 @@ $("#run-analysis").onclick = () => {
   pointers.reset();
   hintVisibility.reset();
   analysisResult = null;
+  showForces = true;
+  $("#forces").setAttribute("aria-pressed","true");
+  $("#forces").textContent="힘 보기 ✓";
   experiment = { phase: "checking", selection: selected };
   selected = null;
   $("#arrival-count").textContent = "출발 준비";
   $("#peak-state").textContent = "최대 위험 순간";
   guide("통행 실험 중에는 건설 도구가 잠겨요.");
   render();
-  experiment.stop = playTraffic(design, inventory.counts, () => $("#traffic-speed").value, ({ total }) => {
+  experiment.playback = playTraffic(design, inventory.counts, () => $("#traffic-speed").value, ({ total }) => {
     experiment.phase = "playing";
     svg.classList.add("in-transit");
     $("#arrival-count").textContent = `도착 0 / ${total}`;
@@ -929,7 +945,7 @@ svg.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("keydown", (event) => {
-  if ($(".game-shell").hidden || $("#notebook").open) return;
+  if ($(".game-shell").hidden || document.querySelector("dialog[open]")) return;
   if (event.key === "Escape" && archDraft) { pointers.reset(); return; }
   if (experiment || event.target.closest("input, select, textarea, [contenteditable]")) return;
   if ((event.key === "Delete" || event.key === "Backspace") && selected) {
@@ -963,12 +979,20 @@ function enter(id) {
   showTools();
   showChoices(progress, id);
   showBrief(mission, progress);
-  const compact=mission && matchMedia("(orientation:landscape) and (max-height:540px)").matches;
-  showView(saved?.view ?? (compact ? {x:0,y:148,width:960,height:352} : mission ? FIT_VIEW : BUILD_VIEW));
+  showView(saved?.view ?? defaultCamera());
   setTool(saved?.tool ?? "road");
 }
 setupWorkbench();
-installControls();
+installControls({
+  suspend() {
+    pointers.reset();
+    const playback = experiment?.playback;
+    if (!playback || experiment.phase === "finished") return false;
+    playback.pause();
+    return true;
+  },
+  resume() { experiment?.playback?.resume(); },
+});
 const office = createOffice(progress, enter);
 function openCommission(id) {
   $("#notebook").close();

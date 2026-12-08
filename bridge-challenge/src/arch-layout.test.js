@@ -9,6 +9,8 @@ import { automaticArch } from "../test-support/automatic-arch.js";
 import savedInverted from "../test-support/v12-inverted-arch.json" with { type: "json" };
 
 const [rock, river] = MISSIONS.slice(4, 6);
+// Reconstruct v16 inputs for the mixed-elevation physics regression.
+const v16 = { ...river, archOnRoadSupports:false, archSeats:river.legacyArchSeats };
 const trip = (d, m) => startSession(d, m.id).advance(Infinity);
 const failed = (record, code) => {
   assert.equal(record.score, undefined);
@@ -68,15 +70,15 @@ test("rock gorge commissions require the two lower seats and the traffic road ab
   }
 });
 
-test("either bearing elevation admits a loaded through arch; the lower right seat allows horizontal movement", () => {
+test("road-support arches and archived bearing elevations admit a loaded through arch; the lower right seat allows horizontal movement", () => {
   for (const [bearings, rise, deck] of [
     [river.supports, 2, [0, 0, 0]], // roadway below the rib
     [river.supports, 2, [0, 2, 0, 0, 0]], // through deck, rising to one side
-    [river.archSeats, 1, [0, 0, 0]], // through deck, ends below the level roadway
-    [river.archSeats, 2, [0, 0, 1, 0, 0]],
-    [[river.supports[0], river.archSeats[1]], 1, [0, 0, 0]], // unequal springing elevations
+    [v16.archSeats, 1, [0, 0, 0]], // through deck, ends below the level roadway
+    [v16.archSeats, 2, [0, 0, 1, 0, 0]],
+    [[river.supports[0], v16.archSeats[1]], 1, [0, 0, 0]], // unequal springing elevations
   ]) {
-    const draw = (archFirst) => automaticArch(river, rise, deck, archFirst, bearings);
+    const draw = (archFirst) => automaticArch(bearings === river.supports ? river : v16, rise, deck, archFirst, bearings);
     const d = draw(false),
       record = trip(d, river);
     assert.equal(record.frame.arrived, 2);
@@ -86,7 +88,7 @@ test("either bearing elevation admits a loaded through arch; the lower right sea
     assert.equal(designCost(draw(true), river), record.score.cost);
     const right = d.nodes.find((n) => n.x === bearings[1].x && n.y === bearings[1].y);
     assert.ok(right.restraints.y && !right.restraints.x);
-    if (bearings === river.archSeats) {
+    if (bearings === v16.archSeats) {
       const forged = structuredClone(d);
       forged.nodes.find((n) => n.id === right.id).restraints.x = true;
       assert.equal(terrainProblem(forged, river).code, "support_invalid");
@@ -95,7 +97,7 @@ test("either bearing elevation admits a loaded through arch; the lower right sea
 });
 
 test("a deck entirely above a tied arch passes mechanics but fails the river commission, even with a decorative rib", () => {
-  const d = automaticArch(river, 1, [0, 1, 1, 1, 0], false, river.archSeats);
+  const d = automaticArch(v16, 1, [0, 1, 1, 1, 0], false, v16.archSeats);
   const control = runMission(d, {
     ...river,
     approval: { ...river.approval, deckPosition: undefined },

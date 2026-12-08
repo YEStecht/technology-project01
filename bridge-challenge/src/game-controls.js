@@ -18,7 +18,7 @@ export function sound(event) {
     });
   } catch { /* Audio is optional. */ }
 }
-export function installControls() {
+export function installControls({suspend, resume}) {
   function unlock() {
     if(muted) return;
     try {
@@ -37,15 +37,54 @@ export function installControls() {
   };
   display();
   const full=document.querySelector("#fullscreen");
-  full.disabled=!document.fullscreenEnabled;
-  full.onclick=async()=>{
-    try {
-      if(document.fullscreenElement) await document.exitFullscreen();
-      else await document.documentElement.requestFullscreen();
-    } catch {full.title="이 환경에서는 창 크기로 계속 플레이할 수 있어요.";}
+  wireFullscreen(document,full,screen.orientation);
+  const gate=document.querySelector("#rotation-gate");
+  const portrait=matchMedia("(orientation:portrait) and (pointer:coarse), (orientation:portrait) and (max-width:600px)");
+  const title=gate.querySelector("h2"), help=gate.querySelector("p"), next=gate.querySelector("button");
+  let interrupted=false;
+  function sync() {
+    if (portrait.matches) {
+      interrupted=suspend() || interrupted;
+      title.textContent="기기를 가로로 돌려 주세요";
+      help.hidden=false;
+      next.hidden=true;
+      if (!gate.open) gate.showModal();
+    } else if (interrupted) {
+      title.textContent="통행 실험이 일시 정지됐어요";
+      help.hidden=true;
+      next.hidden=false;
+      next.focus();
+    } else if (gate.open) gate.close();
+  }
+  gate.addEventListener("cancel", event=>event.preventDefault());
+  next.onclick=()=>{
+    if (portrait.matches) return;
+    interrupted=false;
+    gate.close();
+    resume();
   };
-  document.addEventListener("fullscreenchange",()=>{
-    full.textContent=document.fullscreenElement?"⛶ 해제":"⛶ 전체 화면";
-    full.setAttribute("aria-pressed",String(Boolean(document.fullscreenElement)));
-  });
+  portrait.addEventListener("change", sync);
+  sync();
+}
+
+export function wireFullscreen(doc, button, orientation) {
+  button.disabled=!doc.fullscreenEnabled;
+  function sync() {
+    const active=Boolean(doc.fullscreenElement);
+    button.setAttribute("aria-pressed",String(active));
+    button.title=active ? "전체 화면 해제" : "전체 화면";
+    button.setAttribute("aria-label",button.title);
+    button.textContent=active ? "⛶ 해제" : "⛶ 전체 화면";
+  }
+  button.onclick=async()=>{
+    try {
+      if (doc.fullscreenElement) await doc.exitFullscreen();
+      else {
+        await doc.documentElement.requestFullscreen();
+        if (doc.fullscreenElement) await orientation?.lock?.("landscape").catch(()=>{});
+      }
+    } catch { button.title="일반 창에서 계속 플레이할 수 있어요."; }
+  };
+  doc.addEventListener("fullscreenchange",sync);
+  sync();
 }

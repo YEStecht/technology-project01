@@ -37,7 +37,7 @@ export function archMonitor(design, mission) {
     .filter((m) => route.has(m.id))
     .map((m) => [nodes.get(m.startNodeId), nodes.get(m.endNodeId)]);
   const bearings = mission.supports.map((bank, i) => {
-    const seat = mission.archSeats?.[i];
+    const seat = (mission.archSeats ?? mission.legacyArchSeats)?.[i];
     const rock = seat && design.nodes.find((n) => n.restraints?.y && memberLength(n, seat) < EPS);
     return [...(mission.approval.rockSeatsOnly ? [] : [bank]), ...(rock ? [rock] : [])];
   });

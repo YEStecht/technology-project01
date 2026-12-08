@@ -85,10 +85,14 @@ test("missing bearings, a disconnected road and ineffective arch cannot gain art
     (source) => drawConnectedArch(source, { x: 400, y: 240 }, { x: 560, y: 240 }, 200),
     roller,
   );
-  assert.ok(r.ok);
-  assert.ok(r.design.nodes.filter((n) => n.restraints?.y).length === 2);
-  assert.ok(!r.design.members.some((m) => m.autoRole === "tie"));
-  const session = startSession(r.design, roller.id);
+  assert.equal(r.code, "arch_seats");
+  const legacy = editConnectedDesign(d, source =>
+    drawConnectedArch(source, {x:400,y:240}, {x:560,y:240}, 200),
+    {...roller, archOnRoadSupports:false});
+  assert.ok(legacy.ok);
+  assert.ok(legacy.design.nodes.filter((n) => n.restraints?.y).length === 2);
+  assert.ok(!legacy.design.members.some((m) => m.autoRole === "tie"));
+  const session = startSession(legacy.design, roller.id);
   assert.ok(session.error || !session.advance(Infinity).score);
   const empty = { nodes: structuredClone(roller.supports), members: [], piers: [] };
   d = editConnectedDesign(
@@ -149,4 +153,19 @@ test("coincident hand-built rods are preserved and billed once across rebuilds",
     rock,
   ).design;
   assert.equal(retained.members.filter((m) => m.type === "truss" && !m.autoRole).length, 1);
+});
+
+test("M6 retired seats reject new arches and preserve the original saved 977-point design", () => {
+  const road = buildFixture(roller, {});
+  const [left, right] = roller.legacyArchSeats;
+  const attempt = editConnectedDesign(road, source => drawConnectedArch(source, left, right, 300), roller);
+  assert.equal(attempt.code, "arch_seats");
+
+  const saved = buildFixture(roller, {automatic: {lowerSeats: true}});
+  const original = JSON.stringify(saved);
+  const reopened = editConnectedDesign(saved, source => ({ok: true, design: source}), roller);
+  assert.ok(reopened.ok);
+  assert.deepEqual(geometry(reopened.design), geometry(saved));
+  assert.equal(approval(reopened.design, roller).score.total, 977);
+  assert.equal(JSON.stringify(saved), original);
 });

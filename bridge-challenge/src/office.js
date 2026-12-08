@@ -169,8 +169,8 @@ export function createOffice(progress, enter) {
     sound("arrival");
     page("letter", `<article class="desk-paper"><img class="envelope" src="${asset("letters/letter-open.png")}" alt="열린 봉투">
       ${button("read","편지 꺼내기")}</article>`, {read:()=>page("paper", `<article class="letter-sheet" style="background-image:url('${asset("letters/letter-paper.png")}')">
-      <h1>설계사님께</h1><p>여덟 개의 다리로 우리 도시의 길을 이어 주셔서 감사합니다. 시민들의 마음을 담아 첫 로제트를 보냅니다.</p><p>도시 시장 드림</p>
-      ${button("home","사무소로")}</article>`, {home})});
+      <div class="letter-copy"><h1>설계사님께</h1><p>여덟 개의 다리로 우리 도시의 길을 이어 주셔서 감사합니다. 시민들의 마음을 담아 첫 로제트를 보냅니다.</p><p>도시 시장 드림</p></div></article>
+      ${button("home","사무소로")}`, {home})});
   }
   function reward(score,m) {
     page("reward", `<article class="desk-paper reward"><img src="${asset("rewards/rosette-01.png")}" alt="첫 로제트">
@@ -180,7 +180,7 @@ export function createOffice(progress, enter) {
   }
   function title(){scene("title", `<div class="title-start">${button("start","게임 시작 ▸")}</div>`, {start:demo});}
   function demo(){page("demo",
-    `<article class="desk-paper"><small>교량 설계 사무소</small><h1>로컬 데모</h1><p>이 브라우저에 승인 기록을 저장합니다. 로그인과 닉네임·학급 연결은 준비 중입니다.</p>
+    `<article class="desk-paper"><small>교량 설계 사무소 · DEV v17</small><h1>로컬 데모</h1><p>이 브라우저에 승인 기록을 저장합니다. 로그인과 닉네임·학급 연결은 준비 중입니다.</p>
     ${progress.seen("road") || progress.approved(MISSIONS[0].id)
       ? button("home","사무소 입장") : button("tutorial","처음 이용 안내") + " " + button("home","건너뛰고 입장")}</article>`, {home,tutorial:()=>{tutorialBack=demo;tutorial();}});}
   title();

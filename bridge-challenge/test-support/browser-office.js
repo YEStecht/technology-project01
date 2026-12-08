@@ -71,6 +71,23 @@ async function capture(name) {
       return art.getBoundingClientRect().bottom<=c.querySelector('strong').getBoundingClientRect().top+1;
     })`),"thumbnail overlaps a mission title");
   }
+  if (name === "design") {
+    const overlap = await evaluate(`(() => {
+      const buttons = [...document.querySelectorAll('.camera-bar button,.item-slot,#mentor,#back-office,#run-analysis,#fullscreen,#sound-switch')];
+      const boxes = buttons.map(b => b.getBoundingClientRect());
+      return boxes.some((a,i) => boxes.slice(i+1).some(b =>
+        a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom));
+    })()`);
+    assert.equal(overlap, false, "editor buttons overlap");
+  }
+  if (name === "letter") {
+    assert(await evaluate(`(() => {
+      const box = selector => document.querySelector(selector).getBoundingClientRect();
+      const paper = box('.letter-sheet'), copy = box('.letter-copy'), home = box('[data-action=home]');
+      return copy.left > paper.left && copy.right < paper.right && copy.top > paper.top &&
+        copy.bottom < paper.bottom && home.top >= paper.bottom;
+    })()`), "letter content or return control exceeds its allotted area");
+  }
   if (!process.env.BRIDGE_QA_IMAGES) return;
   // A blink can replace the portrait src while decode() is pending.
   await evaluate(`Promise.all([...document.querySelectorAll('#office-flow img')].map(i=>{
@@ -217,7 +234,7 @@ try {
       await draw(240,480,320,y);await draw(480,720,y,320);await draw(480,480,y,320);
     }else if(n===5 || n===6){
       await draw(320,480);await draw(480,640);
-      if(n===5) await arch(360,600,400,40);else await arch(360,600,340,40);
+      if(n===5) await arch(360,600,400,40);else await arch(320,640,320,80);
     }else{
       for(let x=160;x<800;x+=160) await draw(x,x+160);
       await stays(240,[[320,400],[320,240],[640,560],[640,720]]);
@@ -248,7 +265,8 @@ try {
         await capture("commission"); await click("#back-office");
       }
     }
-    await action("ch1-8"); await accept(false);
+    await click("#back-office"); await screen("office"); await action("letter"); await action("read"); await capture("letter");
+    await action("home"); await action("list"); await action("ch1-8"); await accept(false);
     if(width===667){
       const a=await point(120,320),b=await point(360,320);
       await cdp("Emulation.setTouchEmulationEnabled",{enabled:true,maxTouchPoints:2});
@@ -267,8 +285,11 @@ try {
   for (const family of ["Office Jua","Office Do Hyeon","Office Galmuri"]) assert(loaded.some(f=>f.includes(family)),family);
   for(let i=0;i<4;i++) await click("#back-office");
   await cdp("Emulation.setDeviceMetricsOverride",{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await wait("document.querySelector('#rotation-gate').open");
   await capture("portrait-office");
-  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('.rotate-tip').checkVisibility() && document.querySelector('#sound-switch').getAttribute('aria-pressed')==='false'"));
+  assert(await evaluate("document.documentElement.scrollWidth<=innerWidth && document.querySelector('#rotation-gate').checkVisibility() && document.querySelector('#sound-switch').getAttribute('aria-pressed')==='false'"));
+  await cdp("Emulation.setDeviceMetricsOverride",{width:844,height:390,deviceScaleFactor:1,mobile:true});
+  await wait("!document.querySelector('#rotation-gate').open");
   await action("list"); await action("ch1-8"); await accept(false);
   assert(await evaluate("document.querySelector('#design-title').textContent.includes('도시')"));
   const decoded = await evaluate(`(async()=>{

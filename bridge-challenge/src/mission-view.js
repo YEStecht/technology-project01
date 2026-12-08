@@ -101,7 +101,7 @@ export function showBrief(m, progress) {
     $("#bank-signs").innerHTML = m.supports
       .map(
         (n, i) =>
-          `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M0 8 l-18 20 h36z"/>${!n.restraints.x ? '<circle cx="-10" cy="33" r="4"/><circle cx="10" cy="33" r="4"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
+          `<g transform="translate(${n.x} ${n.y})"><g class="supports"><path d="M-12 6h24v5h-3v6h-18v-6h-3z"/>${!n.restraints.x ? '<circle cx="-6" cy="20" r="3"/><circle cx="6" cy="20" r="3"/>' : ""}</g><text text-anchor="middle" y="-18">${i ? "도착" : "시작"}</text></g>`
       )
       .join("") + (m.archSeats ?? []).map(s =>
         `<g transform="translate(${s.x} ${s.y})"><path d="M0 0 l-12 15 h24z" fill="#677269"/><circle r="5" fill="#25775d"/><text y="33" text-anchor="middle">${s.restraints?.x === false ? "이동 교대" : "아치 교대"}</text></g>`
@@ -120,7 +120,7 @@ export function showCost(design, m) {
   $("#cost-label").textContent = `설계 비용 ${fmt(cost)} 단위`;
   const meter = $("#budget-meter");
   meter.hidden = !m;
-  $("#budget-label").textContent = m ? `권장 ${fmt(m.budget)} · ${fmt((100 * cost) / m.budget)}% 사용` : "";
+  $("#budget-label").textContent = m ? `권장 ${fmt(m.budget)}` : "";
   $(".budget-strip").classList.toggle("over-budget",Boolean(m && cost>m.budget));
   if(m && cost>m.budget) $("#budget-label").textContent+=" ⚠ 초과";
   if (m) meter.value = Math.min(100, (100 * cost) / m.budget);
