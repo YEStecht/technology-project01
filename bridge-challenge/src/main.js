@@ -1,3 +1,4 @@
+import { missionArtUrl } from "./mission-art.js";
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
@@ -956,7 +957,7 @@ function enter(id) {
   selected = null;
   allowFirstRoad = saved?.allowFirstRoad ?? true;
   const art=$("#scene-art");
-  if(mission) art.setAttribute("href",import.meta.env.BASE_URL+"assets/backgrounds/mission-"+String(mission.order).padStart(2,"0")+".webp");
+  if(mission) art.setAttribute("href",missionArtUrl(mission.order));
   else art.removeAttribute("href");
   invalidateAnalysis();
   showTools();

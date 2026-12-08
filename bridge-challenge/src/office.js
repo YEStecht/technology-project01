@@ -1,3 +1,4 @@
+import { missionArtUrl } from "./mission-art.js";
 import { CHAPTER, FREE, MISSIONS, missionById } from "./missions.js";
 import { TOOLS } from "./construction-tools.js";
 import { TRAFFIC } from "./traffic.js";
@@ -91,7 +92,7 @@ export function createOffice(progress, enter) {
       actions[m.id] = () => commission(m.id);
       const number = String(m.order).padStart(2,"0");
       return `<button class="request-card ${done ? "complete" : open ? "available" : "locked"}" data-action="${m.id}" ${open ? "" : "disabled"}>
-        <span class="card-art">${open ? `<img src="${asset("thumbnails/mission-"+number+".webp")}" alt="">` : icon("lock")}<small>№ ${number}</small></span>
+        <span class="card-art">${open ? `<img loading="lazy" src="${missionArtUrl(m.order)}" alt="">` : icon("lock")}<small>№ ${number}</small></span>
         <strong>${m.title}</strong><span class="card-status">${done ? "✓ 승인 완료 · 재도전" : open ? "접수 가능 ▸" : "잠김"}</span></button>`;
     }).join("");
     page("list", `<section class="desk-paper wide"><header class="board-head"><div><small>건설 의뢰 · 챕터 1</small><h1>${CHAPTER}</h1></div>
@@ -128,7 +129,7 @@ export function createOffice(progress, enter) {
       <article class="desk-paper contract"><header><small>건설 의뢰서 <b>№ ${key.slice(-2)}</b></small><h1>${m.title}</h1>
       <div class="address">발신　${sender}　·　수신　교량 설계 사무소</div></header>
       <p class="request-text">${m.request}</p>
-      <div class="specs"><figure><img class="site-photo" width="1672" height="941" src="${asset("backgrounds/"+key+".webp")}" alt="${m.title} 현장 전경"><figcaption>현장 기록 · ${key.slice(-2)}</figcaption></figure>
+      <div class="specs"><figure><img class="site-photo" width="1672" height="941" src="${missionArtUrl(m.order)}" alt="${m.title} 현장 전경"><figcaption>현장 기록 · ${key.slice(-2)}</figcaption></figure>
       <div><ol class="terms"><li>${icon("span")}<span>경간 <b>${m.spanM} m</b></span></li>
       <li>${icon("traffic")}<span>지정 통행 <b>${traffic}</b></span></li>
       ${m.approval.verticalLimitM ? `<li>${icon("limit")}<span>허용 처짐 <b>${(m.approval.verticalLimitM*1000).toLocaleString("ko-KR")} mm 이내</b></span></li>` : ""}</ol>
@@ -160,7 +161,7 @@ export function createOffice(progress, enter) {
     if(id===FREE) return home();
     const m=missionById(id);
     activeId=id;
-    page("site",`<section class="site-view" style="background-image:url('${asset("backgrounds/mission-"+String(m.order).padStart(2,"0")+".webp")}')">
+    page("site",`<section class="site-view" style="background-image:url('${missionArtUrl(m.order)}')">
       <div><small>건설 현장 · 의뢰 ${m.order}</small><h1>${m.title}</h1><p>${m.spanM} m · ${m.request}</p>${button("build","✎ 설계 시작")}</div></section>`,
       {build:()=>startEditor(id)});
   }

@@ -101,11 +101,13 @@ async function accept(expectTools) {
   await action("skip");
   await wait("Array.from(document.querySelectorAll('#office-flow img')).every(i=>i.complete && i.naturalWidth)");
   await capture("commission");
+  const background = await evaluate("document.querySelector('.site-photo').getAttribute('src')");
   await action("accept");
   assert(await evaluate("document.querySelector('.accept-stamp')?.checkVisibility()"),"acceptance stamp");
   if(expectTools) {await screen("tools"); await capture("tools"); await action("use");}
   await screen("site");await capture("site");await action("build");
   await wait("document.querySelector('.game-shell').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('#scene-art').getAttribute('href')"), background);
   await capture("design");
 }
 const tool=id=>click(`[data-tool="${id}"]`);
@@ -215,7 +217,7 @@ try {
       await draw(240,480,320,y);await draw(480,720,y,320);await draw(480,480,y,320);
     }else if(n===5 || n===6){
       await draw(320,480);await draw(480,640);
-      if(n===5) await arch(360,600,400,40);else await arch(320,640,320,80);
+      if(n===5) await arch(360,600,400,40);else await arch(360,600,340,40);
     }else{
       for(let x=160;x<800;x+=160) await draw(x,x+160);
       await stays(240,[[320,400],[320,240],[640,560],[640,720]]);
@@ -239,8 +241,11 @@ try {
     await cdp("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:width<900});
     await cdp("Page.reload"); await desk();
     if(width===667) {
-      for(let i=1;i<8;i++) {
-        await action("ch1-"+i); await action("skip"); await capture("commission"); await click("#back-office");
+      for(let i=1;i<=8;i++) {
+        const card = await evaluate(`document.querySelector('[data-action="ch1-${i}"] img').src`);
+        await action("ch1-"+i); await action("skip");
+        assert.equal(await evaluate("document.querySelector('.site-photo').src"), card);
+        await capture("commission"); await click("#back-office");
       }
     }
     await action("ch1-8"); await accept(false);
