@@ -1,4 +1,3 @@
-import { applySchoolCreek } from "./school-creek.js";
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
 import "./style.css";
@@ -959,7 +958,6 @@ function enter(id) {
   const art=$("#scene-art");
   if(mission) art.setAttribute("href",import.meta.env.BASE_URL+"assets/backgrounds/mission-"+String(mission.order).padStart(2,"0")+".webp");
   else art.removeAttribute("href");
-  applySchoolCreek(art, mission);
   invalidateAnalysis();
   showTools();
   showChoices(progress, id);

@@ -41,11 +41,12 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 .design-canvas { grid-row:2; min-height:0; height:100%; border:4px double #72664d; border-radius:5px;
   background:repeating-linear-gradient(45deg,#f3ebd8 0 7px,#eee5cf 8px 9px); }
 #bridge-editor { width:100%;height:100%;touch-action:none; }
-#scene-art { filter:sepia(.65) saturate(.62); opacity:.63; transition:filter .22s,opacity .22s; }
+#scene-art { image-rendering:pixelated; transition:filter .22s,opacity .22s; }
+.game-shell[data-phase="design"] #scene-art { filter:saturate(.85); opacity:.88; }
 #landscape polygon,#landscape rect:not([stroke]) { fill-opacity:.58; }
 .draft-marks { color:#645b45; fill:#564c36; font:15px "Office Galmuri",monospace; pointer-events:none; }
 [data-phase="design"] .member { stroke:#394737; }
-.game-shell:not([data-phase="design"]) #scene-art { filter:none; opacity:1; }
+.game-shell:not([data-phase="design"]) #scene-art[href] ~ :is(#landscape,#bank-signs) { display:none; }
 .game-shell:not([data-phase="design"]) :is(.draft-marks,.grid,.goal-ring) { visibility:hidden; }
 .game-shell:not([data-phase="design"]) .design-canvas { border-color:transparent; background:#dfe6df; }
 .member.is-compression { stroke-dasharray:14 2; }
@@ -116,11 +117,10 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 }
 @media(prefers-reduced-motion:reduce){#scene-art,.member.recoil,.analysis-result:not([hidden]) #result-title { transition:none; animation:none; }}
 
-/* The school creek artwork includes its terrain in both camera phases. */
-#scene-art.school-creek { filter:none; opacity:1; image-rendering:pixelated; }
-#scene-art.school-creek + #landscape { display:none; }
-.game-shell[data-phase="design"] #scene-art.school-creek { filter:saturate(.85); opacity:.88; }
-#scene-art.school-creek ~ .draft-marks { color:#f4e5ca; fill:#fff6df; }
-#scene-art.school-creek ~ #bank-signs text,
-#scene-art.school-creek ~ .draft-marks text { paint-order:stroke; stroke:#fff6df; stroke-width:3px; }
-#scene-art.school-creek ~ .draft-marks text { stroke:#433b35; }
+/* Survey lines and labels sit over the painted banks only while designing. */
+#landscape .terrain-edge { stroke:#fff4dc; stroke-width:1.5; stroke-dasharray:5 4; }
+#scene-art[href] ~ .draft-marks { color:#f4e5ca; fill:#fff6df; }
+#scene-art[href] ~ #landscape text,
+#scene-art[href] ~ #bank-signs text,
+#scene-art[href] ~ .draft-marks text { paint-order:stroke; stroke:#fff6df; stroke-width:3px; }
+#scene-art[href] ~ .draft-marks text { stroke:#433b35; }

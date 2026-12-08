@@ -82,12 +82,10 @@ export function showBrief(m, progress) {
     $("#landscape").innerHTML = originalLand;
     $("#bank-signs").innerHTML = originalSigns;
   } else {
-    const { ground, pierZones, clearances, waterY } = m.terrain;
+    const { ground, pierZones, clearances } = m.terrain;
     const bed = ground.map((p) => p.join(",")).join(" ");
-    const [a, b] = m.supports;
     $("#landscape").innerHTML =
-      `<rect x="${a.x}" y="${waterY}" width="${b.x - a.x}" height="${520 - waterY}" fill="#8acddc"/>
-      <polygon points="${bed} 960,520 0,520" fill="#c6d8b6"/><polyline points="${bed}" fill="none" stroke="#778569" stroke-width="3"/>` +
+      `<polyline class="terrain-edge" points="${bed}" fill="none"/>` +
       (m.allowedTools && !m.allowedTools.includes("pier") ? [] : pierZones)
         .map(([l, r]) => {
           const strip = [[l, groundAt(m, l)], ...ground.filter(([x]) => l < x && x < r), [r, groundAt(m, r)]];
@@ -97,7 +95,7 @@ export function showBrief(m, progress) {
       clearances
         .map(
           (z) =>
-            `<rect x="${z.left}" y="${z.top}" width="${z.right - z.left}" height="${z.bottom - z.top}" fill="#fff1aa" fill-opacity=".65" stroke="#876d32" stroke-dasharray="8 4"/><text x="${(z.left + z.right) / 2}" y="${z.top + 28}" text-anchor="middle">${z.name}</text>`
+            `<rect x="${z.left}" y="${z.top}" width="${z.right - z.left}" height="${z.bottom - z.top}" fill="#fff1aa" fill-opacity=".18" stroke="#876d32" stroke-dasharray="8 4"/><text x="${(z.left + z.right) / 2}" y="${z.top + 28}" text-anchor="middle">${z.name}</text>`
         )
         .join("");
     $("#bank-signs").innerHTML = m.supports
