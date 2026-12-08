@@ -178,14 +178,8 @@ export function createOffice(progress, enter) {
       ${score ? `<p>총 ${score.total}점 · 경제성 ${score.economy} · 강도 ${score.strength} · 안정성 ${score.service}</p><p>설계의 비밀 · ${m.knowledge}</p>` : ""}
       ${button("letter","시장의 축하 편지")}</article>`, {letter:()=>{letterBack=()=>reward(score,m);letter();}});
   }
-  function title(){scene("title", `<div class="title-start">${button("start","게임 시작 ▸")}</div>`, {start:demo});}
-  function demo(){page("demo",
-    `<article class="desk-paper"><small>교량 설계 사무소 · DEV v17</small><h1>로컬 데모</h1><p>이 브라우저에 승인 기록을 저장합니다. 로그인과 닉네임·학급 연결은 준비 중입니다.</p>
-    ${progress.seen("road") || progress.approved(MISSIONS[0].id)
-      ? button("home","사무소 입장") : button("tutorial","처음 이용 안내") + " " + button("home","건너뛰고 입장")}</article>`, {home,tutorial:()=>{tutorialBack=demo;tutorial();}});}
-  title();
   function back(){
-    const routes={demo:title,office:demo,list:home,commission:list,tools:()=>commission(activeId),site:()=>commission(activeId),
+    const routes={office:home,list:home,commission:list,tools:()=>commission(activeId),site:()=>commission(activeId),
       tutorial:tutorialBack,letter:letterBack,paper:letter,reward:home};
     routes[root.dataset.screen]?.();
   }

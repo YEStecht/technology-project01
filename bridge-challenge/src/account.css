@@ -1,0 +1,5 @@
+#account,#account-options {width:min(94vw,540px);max-height:92dvh;overflow:auto;background:#fff2d2;color:#344b36;border:3px double #876e49;font-family:"Office Jua",sans-serif}
+#account label {display:block;margin:.45em 0} #account input:not([type=checkbox]) {font:inherit;max-width:56%;padding:.45em}
+#account button,#account-options button {margin:.2em} #account output {display:block} #account::backdrop,#account-options::backdrop {background:#202d27ca}
+body:has(.game-shell:not([hidden])) #account-tools {bottom:var(--hud-bottom);right:var(--hud-right);font-size:13px;width:auto}
+#account-tools[data-dirty=true]::after {content:" •";color:#ac4f22}

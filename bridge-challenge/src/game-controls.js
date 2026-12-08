@@ -1,5 +1,5 @@
 let audio, muted = false;
-try { muted = localStorage.getItem("bridge-challenge.muted") === "1"; } catch {}
+
 const notes = {talk:[420], place:[300,470], erase:[250,170], pier:[150,280], arrival:[520,690],
   break:[140,75], fail:[260,170], approved:[440,660], chapter:[440,550,660,880]};
 
@@ -18,7 +18,8 @@ export function sound(event) {
     });
   } catch { /* Audio is optional. */ }
 }
-export function installControls({suspend, resume}) {
+export function installControls({suspend, resume,settings,changed}) {
+  muted=Boolean(settings.muted);
   function unlock() {
     if(muted) return;
     try {
@@ -32,7 +33,7 @@ export function installControls({suspend, resume}) {
   function display() {button.textContent=muted?"♪ 꺼짐":"♪ 소리";button.setAttribute("aria-pressed",String(!muted));}
   button.onclick=()=>{
     muted=!muted;
-    try {localStorage.setItem("bridge-challenge.muted",muted?"1":"0");} catch {}
+    settings.muted=muted;changed();
     display(); unlock(); sound("place");
   };
   display();

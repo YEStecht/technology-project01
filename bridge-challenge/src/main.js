@@ -1,3 +1,4 @@
+import {session} from "./session.js";
 import { missionArtUrl } from "./mission-art.js";
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
 import { curvePoints } from "./arch-curve.js";
@@ -24,23 +25,23 @@ import { createHintVisibility } from "./hint-visibility.js";
 import { availableTools, toolState, TOOLS } from "./construction-tools.js";
 import { FREE, MISSIONS, missionById } from "./missions.js";
 import { groundAt, initialDesign, PIER, terrainProblem } from "./mission-design.js";
-import { createProgress, localProgressRepository } from "./mission-progress.js";
+import { createProgress } from "./mission-progress.js";
 import { showBrief, showChoices, showCost, showScore } from "./mission-view.js";
 
 const $ = (selector) => document.querySelector(selector);
 const svg = $("#bridge-editor");
 const previewLayer = $("#preview-layer");
 const message = $("#design-message");
-const progress = createProgress(localProgressRepository({
-  getItem: key => window.localStorage.getItem(key),
-  setItem: (key, value) => window.localStorage.setItem(key, value),
-}));
+const progress = createProgress({
+  load:()=>session.state.progress,
+  save:value=>{session.state.progress=value;session.changed();}
+});
 let mission = MISSIONS.find(m => progress.canEnter(m.id) && !progress.approved(m.id))
   ?? MISSIONS.findLast(m => progress.canEnter(m.id));
 let history;
 const drafts = new Map();
 let showForces = true;
-let freeCounts = { ...DEFAULT_TRAFFIC };
+let freeCounts = { ...(session.state.settings.freeCounts ?? DEFAULT_TRAFFIC) };
 const alreadySnapped = { snap: false };
 let design;
 let tool = "road";
@@ -54,6 +55,7 @@ const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
 let experiment = null;
 const drawTraffic = createTrafficDisplay(svg, $("#traffic-layer"));
 const inventory = trafficInventory($("#traffic-items"), $("#traffic-count"), () => {
+  if (!mission) {session.state.settings.freeCounts={...inventory.counts};session.changed();}
   invalidateAnalysis();
   render();
 });
@@ -356,6 +358,8 @@ function updateDesign(next, label) {
   if (drag?.tool === "cable") cancelDrag();
   hoverCable = null;
   design = next;
+  session.state.drafts[mission?.id ?? FREE]=next;
+  session.changed();
   selected = null;
   invalidateAnalysis();
   guide(label);
@@ -814,6 +818,7 @@ $("#reset-design").addEventListener("click", () => {
 $("#toggle-grid").addEventListener("click", (event) => {
   const grid = svg.querySelector(".grid");
   const visible = grid.classList.toggle("is-hidden") === false;
+  session.state.settings.grid=visible;session.changed();
   event.currentTarget.setAttribute("aria-pressed", visible);
   event.currentTarget.title = visible ? "격자 숨기기" : "격자 표시";
 });
@@ -879,7 +884,7 @@ $("#run-analysis").onclick = () => {
   showForces = true;
   $("#forces").setAttribute("aria-pressed","true");
   $("#forces").textContent="힘 보기 ✓";
-  experiment = { phase: "checking", selection: selected };
+  experiment = { attemptId:crypto.randomUUID(), phase: "checking", selection: selected };
   selected = null;
   $("#arrival-count").textContent = "출발 준비";
   $("#peak-state").textContent = "최대 위험 순간";
@@ -898,6 +903,22 @@ $("#run-analysis").onclick = () => {
     if (done) {
       experiment.phase = "finished";
       svg.classList.remove("in-transit");
+      if (mission) {
+        const id=mission.id;
+        const stats=session.state.stats[id] ??= {success:0, failure:0};
+        if (stats.lastAttempt!==experiment.attemptId) {
+          stats.lastAttempt=experiment.attemptId;
+          stats[record.score ? "success" : "failure"]++;
+          stats.lastFailure=frame.result.failureDetails?.map(detail=>detail.code) ?? [];
+          if (record.score) {
+            const work={design, score:record.score};
+            const works=session.state.works[id] ??= {first:work,best:work};
+            works.latest=work;
+            if (record.score.total>works.best.score.total) works.best=work;
+          }
+          session.changed();
+        }
+      }
       if (record.score) {
         const approval = progress.recordApproval(record.score);
         experiment.first = approval.firstApproval;
@@ -913,6 +934,7 @@ $("#run-analysis").onclick = () => {
     drawTraffic(frame.active, frame.result.memberForces);
     $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
     if (done) {
+      session.flush().catch(()=>{});
       render();
       if(frame.result.passed) sound("approved");
       else {
@@ -968,7 +990,7 @@ function enter(id) {
   mission = missionById(id);
   $("#limit-mm").textContent = number((mission?.approval.verticalLimitM ?? EXPERIMENT.verticalLimitM) * 1000, 3);
   inventory.setCounts(mission?.traffic ?? freeCounts);
-  history = saved?.history ?? createEditHistory(initialDesign(mission));
+  history = saved?.history ?? createEditHistory(session.state.drafts[id] ?? initialDesign(mission));
   design = history.design;
   selected = null;
   allowFirstRoad = saved?.allowFirstRoad ?? true;
@@ -984,6 +1006,7 @@ function enter(id) {
 }
 setupWorkbench();
 installControls({
+  settings:session.state.settings, changed:session.changed,
   suspend() {
     pointers.reset();
     const playback = experiment?.playback;
@@ -994,6 +1017,11 @@ installControls({
   resume() { experiment?.playback?.resume(); },
 });
 const office = createOffice(progress, enter);
+office.home();
+if(session.state.settings.grid===false) $("#toggle-grid").click();
+$("#traffic-speed").value=session.state.settings.speed ?? "1";
+$("#traffic-speed").addEventListener("change", e=>{session.state.settings.speed=e.target.value;session.changed();});
+$("#back-office").addEventListener("click",()=>session.flush().catch(()=>{}));
 function openCommission(id) {
   $("#notebook").close();
   leaveExperiment();
@@ -1014,3 +1042,5 @@ $("#back-office").onclick = () => {
   pointers.reset();
   office.site(mission?.id??FREE);
 };
+
+document.addEventListener("session-lock",()=>{leaveExperiment();pointers.reset();});
