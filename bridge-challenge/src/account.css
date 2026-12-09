@@ -3,3 +3,70 @@
 #account button,#account-options button {margin:.2em} #account output {display:block} #account::backdrop,#account-options::backdrop {background:#202d27ca}
 body:has(.game-shell:not([hidden])) #account-tools {bottom:var(--hud-bottom);right:var(--hud-right);font-size:13px;width:auto}
 #account-tools[data-dirty=true]::after {content:" •";color:#ac4f22}
+
+#account {width:min(94vw,780px);padding:clamp(12px,2.5vw,26px);box-sizing:border-box;max-height:94dvh;overflow:auto}
+#account [hidden]{display:none!important}
+.account-layout{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:clamp(12px,3vw,32px);align-items:center}
+.account-welcome{text-align:center;border-right:1px solid #cbb994;padding-right:12px;color:#344b36}.account-welcome svg{display:block;width:min(80%,180px);margin:8px auto;color:#876e49}.account-welcome h2,.account-panel h3{margin:4px 0}.account-welcome p,.account-panel p{font-size:13px;margin:6px 0}.account-panel{min-width:0}.account-panel button{font:inherit;cursor:pointer}.account-panel #choose-class,.account-panel [data-login],#class-submit,#google-profile button{display:block;width:100%;padding:9px;border:1px solid #876e49;border-radius:5px;background:#315b43;color:#fff5dc;margin:6px 0;box-sizing:border-box}.account-panel [data-login]{background:#fffaf0;color:#344b36}.account-panel button small{display:block;font-size:12px;margin-top:3px}.account-tabs{display:flex;gap:5px}.account-tabs button{flex:1}.account-tabs [aria-pressed=true]{background:#315b43;color:#fff5dc}#account .account-panel label{display:grid;grid-template-columns: minmax(90px,.85fr) minmax(0,1.15fr);align-items:center;gap:6px;font-size:14px;margin:6px 0}#account .account-panel input{width:100%;max-width:none;min-width:0;box-sizing:border-box;background:#fffaf0;border:1px solid #b8a17a;border-radius:4px}#account-status{font-size:13px;overflow-wrap:anywhere;margin:6px 0}#account-home,#class-back{font-size:13px} @media(orientation:portrait) and (max-width:600px){.account-layout{grid-template-columns:1fr;gap:8px}.account-welcome{border-right:0;border-bottom:1px solid #cbb994;padding:0 0 8px}.account-welcome svg{width:80px;margin:0 auto}} @media(orientation:landscape) and (max-height:480px){#account{padding:10px}.account-welcome svg{width:100px}.account-panel p{margin:3px 0}#account .account-panel label{margin:3px 0}#account .account-panel input{padding:4px}.account-panel #choose-class,.account-panel [data-login],#class-submit{padding:5px}}
+
+/* Readable account typography, with compact landscape fallback. */
+#account{font-size:clamp(16px,1.35vw,20px);line-height:1.35}
+#account .account-welcome h2{font-size:clamp(22px,2.3vw,30px)}
+#account .account-welcome small{font-size:clamp(14px,1.3vw,18px)}
+#account .account-welcome svg{width:min(90%,220px);margin:12px auto}
+#account .account-panel h3{font-size:clamp(20px,1.9vw,24px);margin:0 0 10px}
+#account .account-welcome p,#account .account-panel p,#account-status{font-size:clamp(15px,1.35vw,18px)}
+#account .account-panel button{font-size:clamp(16px,1.5vw,20px)}
+#account #choose-class,#account [data-login],#account #class-submit,#account #google-profile button{font-size:clamp(18px,1.7vw,22px);padding:12px 8px;margin:10px 0}
+#account .account-panel button small{font-size:clamp(14px,1.25vw,17px)}
+#account .account-panel label{font-size:clamp(15px,1.35vw,18px);margin:8px 0}
+#account .account-panel input{font-size:clamp(16px,1.4vw,19px)}
+#account #account-home,#account #class-back{font-size:clamp(15px,1.3vw,17px)}
+#account-status:empty{display:none}
+@media(orientation:landscape) and (max-height:480px){#account .account-welcome svg{width:110px;margin:4px auto}#account .account-panel h3{margin-bottom:4px}#account #choose-class,#account [data-login],#account #class-submit,#account #google-profile button{padding:6px;margin:5px 0}#account .account-panel label{margin:3px 0}#account .account-panel p,#account-status{margin:3px 0}}
+
+/* Minimal entry chooser */
+#account{width:min(94vw,640px);padding:clamp(14px,3vw,32px)}
+#account .account-layout{display:block}
+#account-heading{text-align:center;font-size:clamp(22px,2.2vw,30px);margin:0 0 16px}
+.account-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#account .account-choice-grid button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:145px;margin:0;padding:12px 5px;text-align:center}
+.account-choice-grid svg{width:40px;height:40px;flex:none}
+#account #account-home,#account #class-back{display:block;margin:12px auto 0;background:transparent;border:0;color:#80694b;box-shadow:none;padding:6px 12px}
+#account:has(#account-class:not([hidden])) #account-home{display:none}
+#account-status{text-align:center}
+@media(max-width:400px){.account-choice-grid{gap:8px}#account .account-choice-grid button{font-size:16px;min-height:120px}}
+@media(orientation:landscape) and (max-height:480px){#account{padding:12px 20px}#account-heading{margin-bottom:8px}#account .account-choice-grid button{min-height:100px;gap:4px}.account-choice-grid svg{width:30px;height:30px}#account #account-home{margin-top:5px}}
+
+/* Final account typography: keep readable sizes even in narrow desktop windows. */
+#account #account-heading{font-size:28px}
+#account .account-choice-grid button{font-size:26px;min-height:150px}
+#account .account-choice-grid button small{font-size:20px}
+#account .account-tabs button{font-size:22px}
+#account .account-panel label,#account .account-panel input{font-size:22px}
+#account #class-submit{font-size:24px}
+#account .account-panel p,#account-status,#account #account-home,#account #class-back{font-size:18px}
+@media(max-width:480px){#account #account-heading{font-size:24px}#account .account-choice-grid button{font-size:21px;min-height:120px}#account .account-choice-grid button small{font-size:17px}#account .account-panel label,#account .account-panel input,#account .account-tabs button{font-size:18px}#account #class-submit{font-size:21px}}
+@media(orientation:landscape) and (max-height:480px){#account .account-choice-grid button{min-height:100px}#account .account-panel label,#account .account-panel input,#account .account-tabs button{font-size:18px}#account #class-submit{font-size:21px}}
+
+#account .class-heading{text-align:center;font-size:28px;margin:0 0 16px}
+#account #class-register,#account #class-login{border:1px solid #876e49;border-radius:5px;background:#315b43;color:#fff5dc}
+#account #class-login{background:#fffaf0;color:#344b36}
+#account #class-choice-back{display:block;margin:12px auto 0;background:transparent;border:0;color:#80694b;box-shadow:none;padding:6px 12px;font-size:18px}
+#account:has(#class-choice:not([hidden])) #account-home{display:none}
+@media(max-width:480px){#account .class-heading{font-size:24px}}
+@media(orientation:landscape) and (max-height:480px){#account .class-heading{margin-bottom:6px}#account #class-choice-back{margin-top:5px}}
+
+/* Equal choice cards: override earlier per-button ID rules. */
+#account .account-choice-grid {align-items:stretch;grid-auto-rows:1fr}
+#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) {
+  box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  width:100%;height:100%;min-height:170px;margin:0;padding:16px 8px;gap:8px;
+  font-size:26px;line-height:1.25;border:1px solid #876e49;border-radius:5px;
+  transform:none;
+}
+#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) small {font-size:20px;margin:0;line-height:1.25}
+#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) svg {width:40px;height:40px;flex:none}
+#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login):focus-visible {outline:3px solid #91b6ad;outline-offset:3px}
+@media(max-width:480px){#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login){font-size:21px;min-height:130px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) small{font-size:17px}}
+@media(orientation:landscape) and (max-height:480px){#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login){min-height:100px;padding:8px;gap:4px;font-size:21px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) svg{width:30px;height:30px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) small{font-size:17px}}

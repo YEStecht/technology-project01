@@ -7,9 +7,8 @@ import {openBackup} from "./save-backup.js";
 import {useSession} from "./session.js";
 import { initializeApp } from "firebase/app";
 import { initializeAuth, browserSessionPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
-  signInWithPopup, linkWithPopup, signInAnonymously, signOut, onAuthStateChanged } from "firebase/auth";
+  signInWithPopup, linkWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import { getFirestore, doc, getDocFromServer, setDoc, runTransaction } from "firebase/firestore";
-import { openVault } from "./account-vault.js";
 import { createSave } from "./cloud-save.js";
 
 const config={apiKey:"AIzaSyDL77_U96Ib_3iZYplJOlg4dwVx4NWLAtI",authDomain:"bridge-challenge.firebaseapp.com",
@@ -29,7 +28,8 @@ function gate() { if (!dialog.open) dialog.showModal(); }
 dialog.oncancel=e=>e.preventDefault();
 async function connect(mode) {
   if (auth) return;
-  const persistence=mode==="google" ? browserSessionPersistence : await openVault(mode==="join",$("#personal-device").checked);
+  if (mode!=="google") throw Error("학생 PIN 인증 서버 연결이 필요합니다.");
+  const persistence=browserSessionPersistence;
   app=initializeApp(config,mode==="google"?"google":"class");
   auth=initializeAuth(app,{persistence,popupRedirectResolver:browserPopupRedirectResolver});
   db=getFirestore(app);
@@ -39,7 +39,7 @@ async function enter(mode, restoring=false) {
   if (!restoring && !ready) throw Error("관리자의 수업 준비 확인이 필요합니다.");
   await connect(mode);
   if (mode==="google" && !restoring) await signInWithPopup(auth,provider);
-  if (mode==="join" && !auth.currentUser) await signInAnonymously(auth);
+  if (mode!=="google") throw Error("학생 PIN 인증 서버 연결이 필요합니다.");
   const user=auth.currentUser;
   if (!user) throw Error("기존 인증 정보를 찾을 수 없습니다.");
   const read=(...parts)=>getDocFromServer(doc(db,...parts));
@@ -47,11 +47,16 @@ async function enter(mode, restoring=false) {
   const profile=doc(db,"users",user.uid);
   let p=(await getDocFromServer(profile)).data();
   if (!p) {
-    const nickname=$("#nickname").value.trim(), joinCode=$("#join-code").value.trim().toUpperCase();
-    if (!nickname || (user.isAnonymous && !joinCode)) throw Error("닉네임과 수업 참여에 필요한 코드를 입력하세요.");
-    const group=joinCode ? (await read("codes",joinCode)).data() : null;
-    if (joinCode && !group?.active) throw Error("참여 코드를 확인하세요.");
-    p={nickname,joinCode:joinCode||null,groupId:group?.groupId??null,teacherTrial:!user.isAnonymous && (await read("teachers",user.uid)).exists()};
+    $("#account-choice").hidden=true;
+    $("#account-class").hidden=true;
+    $("#class-choice").hidden=true;
+    $("#google-profile").hidden=false;
+    tell("처음 방문한 설계사님, 닉네임을 등록하세요.");
+    const nickname=await new Promise(resolve=>{
+      $("#google-profile").onsubmit=e=>{e.preventDefault();const value=$("#nickname").value.trim();if(value) resolve(value);};
+      $("#nickname").focus();
+    });
+    p={nickname,joinCode:null,groupId:null,teacherTrial:(await read("teachers",user.uid)).exists()};
     await setDoc(profile,p);
   }
   const slot=doc(db,"users",user.uid,"saves","chapter1");
@@ -96,7 +101,7 @@ async function enter(mode, restoring=false) {
   dialog.close();
   useSession(save);
   await import("./main.js");
-  tell("사무소 입장");
+  tell(save.dirty()?"저장 대기":"저장됨");
 }
 for(const b of dialog.querySelectorAll("[data-login]")) b.onclick=async()=>{
   if (unlocking) return;
@@ -104,7 +109,7 @@ for(const b of dialog.querySelectorAll("[data-login]")) b.onclick=async()=>{
   try {
     if (auth && app.name!==(b.dataset.login==="google"?"google":"class")) {location.reload();return;}
     await enter(b.dataset.login);
-  } catch(e){tell(e.code ? "입장 실패 · "+e.code : e.message);}
+  } catch(e){if (["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(e.code)) tell(""); else if(e.code==="auth/network-request-failed") tell("인터넷 연결을 확인해 주세요."); else tell("입장하지 못했습니다. 다시 시도해 주세요.");}
   finally {unlocking=false;}
 };
 $("#link-google").onclick=async()=>{
@@ -141,6 +146,33 @@ window.addEventListener("online",()=>save?.flush().catch(()=>{}));
 document.addEventListener("visibilitychange",()=>{if(active && check() && document.hidden) save.flush().catch(()=>{});});
 window.addEventListener("beforeunload",e=>{if(active && save.dirty()){e.preventDefault();e.returnValue="";}});
 $("#account-tools").onclick=()=>$("#account-options").showModal();
+let classRegister=false;
+function classMode(register) {
+  classRegister=register;
+  $("#account-class > p").textContent=register?"실명 대신 닉네임을 사용하세요.":"PIN을 잊었다면 선생님께 문의하세요.";
+  $("#class-heading").textContent=register?"처음 참여":"다시 입장";
+  $("#class-choice").hidden=true;
+  $("#account-class").hidden=false;
+  tell("학생 PIN 인증 연결 준비 중입니다.");
+  $("#pin-confirm-row").hidden=!register;
+  $("#class-pin-confirm").required=register;
+  $("#class-pin").value=$("#class-pin-confirm").value="";
+  $("#class-submit").textContent=register?"설계사 등록":"사무소 입장";
+}
+function showClassChoice() {
+  $("#class-form").reset();
+  $("#account-choice").hidden=true;
+  $("#account-class").hidden=true;
+  $("#class-choice").hidden=false;
+  tell("");
+  $("#class-register").focus();
+}
+$("#choose-class").onclick=()=>{if(!unlocking)showClassChoice();};
+$("#class-login").onclick=()=>{classMode(false);$("#join-code").focus();};
+$("#class-register").onclick=()=>{classMode(true);$("#join-code").focus();};
+$("#class-back").onclick=showClassChoice;
+$("#class-choice-back").onclick=()=>{$("#class-choice").hidden=true;$("#account-choice").hidden=false;tell("");$("#choose-class").focus();};
+$("#class-form").onsubmit=e=>{e.preventDefault();if(classRegister && $("#class-pin").value!==$("#class-pin-confirm").value){tell("PIN 번호가 일치하지 않습니다.");return;}$("#class-pin").value=$("#class-pin-confirm").value="";tell("학생 PIN 인증 서버 연결 전에는 입장할 수 없습니다.");};
 const readinessDB=getFirestore(initializeApp(config,"readiness"));
 $("#open-account").onclick=async()=>{
   gate();
@@ -153,7 +185,7 @@ $("#open-account").onclick=async()=>{
     if (marker.data()?.rulesVersion!==1) throw Error();
     ready=true;
     buttons.forEach(button=>button.disabled=false);
-    tell("접속 방식을 선택하세요.");
+    tell("");
   } catch {tell("수업 입장 준비 중 · 보안 규칙과 네트워크 연결을 확인하세요.");}
 };
 async function restoreGoogle() {
