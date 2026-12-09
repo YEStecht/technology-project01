@@ -17,18 +17,30 @@ export function setupWorkbench() {
   $("#design-canvas").append($("#design-message"),$("#arch-actions"));
   $("#note-settings").prepend($("#road-guide"),$("#connection-status"));
   const toolNames={road:"도로",truss:"트러스",pier:"교각",rib:"아치",tower:"주탑",cable:"케이블",erase:"지우개"};
-  for(const b of document.querySelectorAll(".item-slot")) b.append(toolNames[b.dataset.tool]);
+  for(const b of document.querySelectorAll(".item-slot")) {
+    const label=document.createElement("span");
+    label.className="tool-label";
+    label.textContent=toolNames[b.dataset.tool];
+    b.append(label);
+  }
   const cameraBar=document.createElement("div");
   cameraBar.className="camera-bar";
   cameraBar.setAttribute("role","group");
   cameraBar.setAttribute("aria-label","편집 및 카메라");
-  for (const [selector, icon, name] of [
-    ["#undo-design","↶","실행 취소"], ["#redo-design","↷","다시 실행"],
-    ['[data-tool="pan"]',"✥","화면 이동"], ["#toggle-grid","▦","격자 표시"],
-    ["#zoom-in","＋","확대"], ["#zoom-out","−","축소"], ["#fit-view","⛶","화면 맞춤"],
+  for (const [selector, icon, label, name] of [
+    ["#undo-design","↶","취소","실행 취소"], ["#redo-design","↷","다시","다시 실행"],
+    ['[data-tool="pan"]',"✥","이동","화면 이동"], ["#toggle-grid","▦","격자","격자 표시"],
+    ["#zoom-in","＋","확대","확대"], ["#zoom-out","−","축소","축소"], ["#fit-view","⛶","맞춤","화면 맞춤"],
   ]) {
     const button=$(selector);
-    button.textContent=icon;
+    const iconSpan=document.createElement("span");
+    iconSpan.className="cam-icon";
+    iconSpan.setAttribute("aria-hidden","true");
+    iconSpan.textContent=icon;
+    const labelSpan=document.createElement("span");
+    labelSpan.className="cam-label";
+    labelSpan.textContent=label;
+    button.replaceChildren(iconSpan,labelSpan);
     button.title=name;
     button.setAttribute("aria-label",name);
     cameraBar.append(button);

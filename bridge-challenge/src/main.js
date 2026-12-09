@@ -18,6 +18,10 @@ import {
 import { createPointerInteraction, eraserTap, pinchGeometry } from "./editor-pointers.js";
 import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
 import { createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
+import {
+  analyzeCollapseState, analyzeUnstableState, computeCollapseSnapshot, computeDeflectionSnapshot,
+  computeUnstableSnapshot, hasDeflectionOnlyFailure, hasUnstableFailure, COLLAPSE_TIMING, DEFORM_TIMING,
+} from "./collapse-animation.js";
 import { playTraffic, trafficInventory } from "./traffic-controls.js";
 import { selectFailureHints, selectMemberHint } from "./failure-hints.js";
 import { createHintVisibility } from "./hint-visibility.js";
@@ -31,6 +35,13 @@ import { showBrief, showChoices, showCost, showScore } from "./mission-view.js";
 const $ = (selector) => document.querySelector(selector);
 const svg = $("#bridge-editor");
 const previewLayer = $("#preview-layer");
+const effectLayer = svgElement("g", { id: "effect-layer", "aria-hidden": "true" });
+previewLayer.before(effectLayer);
+const confettiLayer = document.createElement("div");
+confettiLayer.id = "confetti-layer";
+confettiLayer.className = "confetti-layer";
+confettiLayer.setAttribute("aria-hidden", "true");
+$(".design-zone")?.append(confettiLayer);
 const message = $("#design-message");
 const progress = createProgress({
   load:()=>session.state.progress,
@@ -63,6 +74,34 @@ $("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
 const suggestedRoadStart = () => firstRoadStart(design, allowFirstRoad);
 let analysisResult = null;
 let hintFadeTimer;
+let wasRunReady = false;
+let runReadyBubbleTimer = null;
+const missionParity = new Map();
+
+function syncRunReadyState(canRunDesign) {
+  const button = $("#run-analysis");
+  const bubble = $("#run-ready-bubble");
+  if (!canRunDesign) {
+    wasRunReady = false;
+    button.classList.remove("is-ready-sparkle");
+    if (bubble) bubble.hidden = true;
+    clearTimeout(runReadyBubbleTimer);
+    runReadyBubbleTimer = null;
+    return;
+  }
+  button.classList.add("is-ready-sparkle");
+  if (!wasRunReady) {
+    wasRunReady = true;
+    if (bubble) {
+      bubble.hidden = false;
+      clearTimeout(runReadyBubbleTimer);
+      runReadyBubbleTimer = setTimeout(() => {
+        bubble.hidden = true;
+        runReadyBubbleTimer = null;
+      }, 5000);
+    }
+  }
+}
 
 const hintVisibility = createHintVisibility({
   showCard() {
@@ -118,10 +157,38 @@ const guide = (text, warning = false) => {
 function pierArt(top, ground, className, id) {
   const group = svgElement("g", { class: className, ...(id && { "data-pier-id": id }) });
   group.append(
+    line(top, ground, "pier-shaft-casing"),
+    line({ x: ground.x - PIER.foot, y: ground.y }, { x: ground.x + PIER.foot, y: ground.y }, "pier-foot-casing"),
+    line({ x: top.x - PIER.cap, y: top.y }, { x: top.x + PIER.cap, y: top.y }, "pier-cap-casing"),
     line(top, ground, "pier-shaft"),
+    line(top, ground, "pier-shaft-detail"),
     line({ x: ground.x - PIER.foot, y: ground.y }, { x: ground.x + PIER.foot, y: ground.y }, "pier-foot"),
     line({ x: top.x - PIER.cap, y: top.y }, { x: top.x + PIER.cap, y: top.y }, "pier-cap"),
   );
+  return group;
+}
+
+function nodeArt(node, point, className) {
+  const group = svgElement("g", { class: className, transform: `translate(${point.x} ${point.y})` });
+  group.dataset.nodeId = node.id;
+  if (node.fixed) {
+    const roller = node.restraints?.x === false;
+    group.append(
+      svgElement("path", { d: "M-9 11h18l-4-9h-10z", class: "bearing-shoe" }),
+      svgElement("path", { d: "M-13 13h26", class: "bearing-plate" }),
+      ...(roller ? [
+        svgElement("circle", { cx: -5, cy: 16, r: 2.5, class: "bearing-roller" }),
+        svgElement("circle", { cx: 5, cy: 16, r: 2.5, class: "bearing-roller" }),
+      ] : []),
+      svgElement("circle", { cx: 0, cy: 0, r: 5.5, class: "node-core" }),
+      svgElement("circle", { cx: 0, cy: 0, r: 2, class: "node-bolt" }),
+    );
+  } else {
+    group.append(
+      svgElement("circle", { cx: 0, cy: 0, r: 5.8, class: "node-core" }),
+      svgElement("circle", { cx: 0, cy: 0, r: 2, class: "node-bolt" }),
+    );
+  }
   return group;
 }
 
@@ -147,7 +214,7 @@ function renderAnalysis() {
   if (completed) status = failed
     ? result.failureReasons?.[0] ?? selectFailureHints(result)[0]?.cause
     : "설계 승인 · 모두 안전하게 도착했어요!";
-  else if (experiment) status = experiment.phase === "checking" ? "교량 안정성 확인 중…" : "통행 중";
+  else if (experiment) status = experiment.phase === "checking" ? "교량 안정성 확인 중…" : experiment.phase === "collapsing" ? "파손 상태 관찰 중 · 연출 화면" : "통행 중";
   quick.hidden = !experiment;
   quick.dataset.state = panel.dataset.state = state;
   quick.textContent = status;
@@ -217,16 +284,17 @@ function memberInfo(forces, utilization) {
 
 function renderStructure() {
   const motion = analysisResult?.displacements ?? {};
+  const snapshot = experiment?.inspect ? null : experiment?.collapseSnapshot;
+  const position = node => snapshot?.nodePositions.get(node.id) ?? displaced(node, motion[node.id]);
   const hotNodes = new Set();
-  const forces = new Map(analysisResult?.memberForces?.map((force) => [force.memberId, force]));
+  const forces = new Map((snapshot?.scaledForces ?? analysisResult?.memberForces)?.map((force) => [force.memberId, force]));
   const utilization = new Map(analysisResult?.memberUtilizations?.map((item) => [item.memberId, item]));
   const risks = new Set(analysisResult?.riskMemberIds);
   const pierTops = new Set(design.piers.map(({ topNodeId }) => topNodeId));
   const members = [];
-  const warnings = [];
   let roadCount = 0;
   for (const { member, a: from, b: to } of memberSegments(design)) {
-    const a = displaced(from, motion[from.id]), b = displaced(to, motion[to.id]);
+    const a = position(from), b = position(to);
     const road = memberType(member) === MEMBER_TYPES.ROAD;
     if (road) roadCount += 1;
     const force = forces.get(member.id);
@@ -237,7 +305,7 @@ function renderStructure() {
     if (ratio?.code === "bending_strength" && ratio.utilization > 1) classes.push("is-bending-failed");
     if (isSelected("member", member.id)) members.push(line(a, b, `selection-outline ${road ? "road" : "truss"}`));
     const failed = risks.has(member.id);
-    const points = force?.profile ? roadPoints(from, to, force.profile) : [a, b];
+    const points = (!snapshot || snapshot.scaledForces) && force?.profile ? roadPoints(from, to, force.profile) : [a, b];
     const path = points.map((p, i) => `${i ? "L" : "M"}${p.x} ${p.y}`).join(" ");
     const center = displaced({ x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
       force?.profile?.find(p => p.position === 0.5) ?? { x: ((motion[from.id]?.x ?? 0) + (motion[to.id]?.x ?? 0)) / 2,
@@ -248,7 +316,7 @@ function renderStructure() {
       shape = `M${a.x} ${a.y}Q${center.x} ${center.y+sag} ${b.x} ${b.y}`;
       classes.push("is-slack");
     }
-    const broken = failed && !experiment?.inspect && ratio?.utilization>1;
+    const broken = !snapshot && failed && !experiment?.inspect && ratio?.utilization>1;
     if (broken && ["compression_strength","buckling"].includes(ratio.code)) {
       const length = memberLength(a, b);
       shape = `M${a.x} ${a.y}Q${center.x - 14 * (b.y - a.y) / length} ${center.y + 14 * (b.x - a.x) / length} ${b.x} ${b.y}`;
@@ -257,37 +325,28 @@ function renderStructure() {
       shape = `M${a.x} ${a.y}l${dx * 0.43} ${dy * 0.43}M${a.x + dx * 0.57} ${a.y + dy * 0.57}L${b.x} ${b.y}`;
       if(member.type==="cable") classes.push("recoil");
     }
+    if (snapshot?.memberShapes.has(member.id)) shape = snapshot.memberShapes.get(member.id).shape;
     if (failed || Math.max(ratio?.utilization ?? 0, ratio?.deflectionRatio ?? 0) >= 0.8) {
       hotNodes.add(from.id);
       hotNodes.add(to.id);
       members.push(svgElement("path", { d: shape, class: "risk-outline" }));
     }
-    members.push(svgElement("path", { d: shape, class: classes.join(" "), ...(force && showForces && {style:`stroke:${axialColor(force)}`}),
-      "data-member-id": member.id, ...(ratio && { "data-utilization": ratio.utilization }) }));
-    if (failed || Math.max(ratio?.utilization??0,ratio?.deflectionRatio??0)>=.8) {
-      const failure = (analysisResult.failureDetails??[]).filter(f => f.memberId === member.id)
-        .sort((a, b) => b.utilization - a.utilization)[0];
-      const t = failure?.position ?? 0.5;
-      const mid = road ? displaced({ x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t },
-        force?.profile?.find(p => p.position === t)) : center;
-      const marker = svgElement("g", {
-        class: "warning-marker", "data-hint-member-id": member.id, role: "button", tabindex: 0,
-        "aria-label": `${member.id} 구간 ${failed?"실패 원인":"위험도"} 보기`,
-      });
-      marker.append(circle(mid, 14, "warning-dot"), svgElement("text", { x: mid.x, y: mid.y + 7 }, "!"));
-      warnings.push(marker);
-    }
+    const type = memberType(member);
+    members.push(
+      svgElement("path", { d: shape, class: `member-casing ${type}` }),
+      svgElement("path", { d: shape, class: classes.join(" "), ...(force && showForces && {style:`stroke:${axialColor(force)}`}),
+        "data-member-id": member.id, ...(ratio && { "data-utilization": ratio.utilization }) }),
+      svgElement("path", { d: shape, class: `member-detail ${type}` }),
+    );
   }
   $("#members-layer").replaceChildren(...members);
-  $("#hint-layer").replaceChildren(...warnings);
+  $("#hint-layer").replaceChildren();
   $("#piers-layer").replaceChildren(...design.piers.map((pier) => pierArt(
     displaced(nodeById(pier.topNodeId), motion[pier.topNodeId]), pier.ground, isSelected("pier", pier.id) ? "pier is-selected" : "pier", pier.id,
   )));
   $("#nodes-layer").replaceChildren(...design.nodes.map((node) => {
     const className = node.fixed ? "node fixed" : pierTops.has(node.id) ? "node pier-node" : "node";
-    const element = circle(displaced(node, motion[node.id]), node.fixed ? 9 : 6, className + (hotNodes.has(node.id) ? " risk-node" : ""));
-    element.dataset.nodeId = node.id;
-    return element;
+    return nodeArt(node, position(node), className + (hotNodes.has(node.id) ? " risk-node" : ""));
   }));
   $("#road-count").textContent = roadCount;
   const ribs = design.members.filter(m => m.type === "rib").length;
@@ -322,9 +381,11 @@ function render() {
   $("#analysis-note").hidden=!experiment?.inspect;
   $("#secret-card").hidden=!experiment?.first;
   if(experiment?.first) $("#secret-card").innerHTML=learningCard(mission);
-  $("#run-analysis").disabled = !roadConnected || !Object.values(inventory.counts).some(Boolean) || (locked && !finished);
+  const canRun = roadConnected && Object.values(inventory.counts).some(Boolean);
+  $("#run-analysis").disabled = !canRun || (locked && !finished);
   $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
   $("#run-analysis").textContent = finished ? "▶ 다시 실험" : "▶ 통행 실험";
+  syncRunReadyState(!locked && canRun);
   $("#exit-test").hidden = !locked;
   $("#exit-test").textContent = finished ? "설계 복귀" : "실험 정지";
   $("#exit-test").title = $("#exit-test").textContent;
@@ -338,6 +399,7 @@ function render() {
     const state = toolState(id, progress.toolOrder, mission);
     button.dataset.access = state;
     button.disabled = locked || state !== "available";
+    button.classList.toggle("is-new", state === "available" && TOOLS[id].order > 1 && !progress.seen(id));
     const reason = state === "locked" ? " · 아직 잠겨 있어요" : state === "restricted" ? " · 이 미션에서는 사용할 수 없어요" : "";
     button.title = TOOLS[id].name + reason;
     button.setAttribute("aria-label", button.title);
@@ -375,11 +437,58 @@ function edit(perform, label) {
   return commitEdit(current => prepareEdit(current, perform), label);
 }
 
+function spawnBuildEffect(prev, next, activeTool) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const prevNodes = new Map(prev.nodes.map((n) => [n.id, n]));
+  const nextNodes = new Map(next.nodes.map((n) => [n.id, n]));
+  const prevMemberIds = new Set(prev.members.map((m) => m.id));
+  const nextMemberIds = new Set(next.members.map((m) => m.id));
+  const prevPiers = new Map(prev.piers.map((p) => [p.id, p]));
+  const nextPiers = new Map(next.piers.map((p) => [p.id, p]));
+  const nodes = [];
+
+  for (const m of next.members) {
+    if (prevMemberIds.has(m.id)) continue;
+    const a = nextNodes.get(m.startNodeId), b = nextNodes.get(m.endNodeId);
+    if (!a || !b) continue;
+    nodes.push(line(a, b, `build-effect-member ${memberType(m)}`));
+    nodes.push(circle(a, 10, "build-effect-joint"), circle(b, 10, "build-effect-joint"));
+  }
+  for (const p of next.piers) {
+    const old = prevPiers.get(p.id);
+    if (old && old.topNodeId === p.topNodeId) continue;
+    nodes.push(
+      svgElement("ellipse", { cx: p.ground.x, cy: p.ground.y, rx: 16, ry: 5, class: "build-effect-pier-ring" }),
+      circle({ x: p.ground.x - 10, y: p.ground.y - 3 }, 3, "build-effect-dust left"),
+      circle({ x: p.ground.x + 10, y: p.ground.y - 3 }, 3, "build-effect-dust right"),
+    );
+  }
+  if (activeTool === "erase") {
+    for (const m of prev.members) {
+      if (nextMemberIds.has(m.id)) continue;
+      const a = prevNodes.get(m.startNodeId), b = prevNodes.get(m.endNodeId);
+      if (a && b) nodes.push(line(a, b, "build-effect-erase"));
+    }
+    for (const p of prev.piers) {
+      if (nextPiers.has(p.id)) continue;
+      const top = prevNodes.get(p.topNodeId);
+      if (top) nodes.push(line(top, p.ground, "build-effect-erase"));
+    }
+  }
+  if (!nodes.length) return;
+  const burst = svgElement("g", { class: "build-effect-burst" });
+  burst.append(...nodes);
+  effectLayer.append(burst);
+  setTimeout(() => burst.remove(), 300);
+}
+
 function commitEdit(operation, label) {
   if (experiment) return;
+  const prev = design;
   const result = history.apply(operation);
   if (result.ok) {
     updateDesign(result.design, label);
+    spawnBuildEffect(prev, result.design, tool);
     sound(tool==="erase"?"erase":tool==="pier"?"pier":"place");
   }
   else guide(result.message, true);
@@ -610,6 +719,7 @@ function previewMember(start, snap, type) {
   }
   const parts = [
     line(start, end.point, `preview ${type}`),
+    ...(type === "road" ? [line(start, end.point, "preview-road-line")] : []),
     circle(start, 7, start.id ? "snap-marker attached" : "snap-marker"),
     circle(end.point, 11, end.target === "node" ? "snap-marker attached" : "snap-marker"),
   ];
@@ -741,6 +851,7 @@ function canUse(id) {
 
 function setTool(next) {
   if (experiment || !canUse(next)) return;
+  if (TOOLS[next]?.order > 1 && !progress.seen(next)) progress.acknowledge([next]);
   pointers.reset();
   selected = null;
   hoverCable = null;
@@ -825,8 +936,10 @@ $("#toggle-grid").addEventListener("click", (event) => {
 
 function defaultCamera() {
   if (!mission) return BUILD_VIEW;
-  return matchMedia("(orientation:landscape) and (max-height:540px)").matches
-    ? {x:0,y:148,width:960,height:352} : FIT_VIEW;
+  if (!matchMedia("(orientation:landscape) and (max-height:540px)").matches) return FIT_VIEW;
+  const aspect = window.innerWidth && window.innerHeight ? window.innerWidth / window.innerHeight : 960 / 352;
+  const height = Math.max(352, Math.min(FIT_VIEW.height, Math.round(FIT_VIEW.width / aspect)));
+  return { x: 0, y: Math.max(0, FIT_VIEW.height - height), width: FIT_VIEW.width, height };
 }
 
 function zoomFromCenter(factor) {
@@ -841,6 +954,9 @@ $("#zoom-in").addEventListener("click", () => zoomFromCenter(1.25));
 $("#fit-view").addEventListener("click", () => { if (!experiment) { pointers.reset(); showView(defaultCamera()); } });
 function leaveExperiment() {
   if (!experiment) return;
+  cancelAnimationFrame(experiment.collapseHandle);
+  cancelAnimationFrame(experiment.celebrateHandle);
+  confettiLayer.replaceChildren();
   experiment.playback?.();
   pointers.reset();
   selected = experiment.selection;
@@ -849,6 +965,7 @@ function leaveExperiment() {
   svg.classList.remove("in-transit", "approved", "unstable");
   hintVisibility.reset();
   drawTraffic();
+  $("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
   guide(TOOLS[tool].use);
   render();
 }
@@ -858,7 +975,9 @@ $("#peak-state").onclick = () => {
   experiment.showPeak = !experiment.showPeak;
   const frame = experiment.showPeak ? record.worst : record.frame;
   analysisResult = frame.result;
-  drawTraffic(frame.active, frame.result.memberForces);
+  drawTraffic(frame.active, frame.result.memberForces, {
+    moving: false, missionId: mission?.id ?? FREE, attemptParity: experiment.attemptParity, counts: inventory.counts,
+  });
   renderStructure();
   $("#arrival-count").textContent = experiment.showPeak ? `최대 위험 · ${number(frame.time, 2)}초` : `도착 ${frame.arrived} / ${record.total}`;
   $("#peak-state").textContent = experiment.showPeak ? "도착 순간" : "최대 위험 순간";
@@ -873,9 +992,108 @@ $("#forces").onclick=()=>{
 };
 $("#inspect-failure").onclick=()=>{
   experiment.inspect=true;
+  const frame = experiment.record?.frame;
+  if (frame) drawTraffic(frame.active, frame.result.memberForces, {moving:false, missionId:mission?.id ?? FREE, attemptParity:experiment.attemptParity, counts:inventory.counts});
   render();
   hintVisibility.reopen();
 };
+function spawnConfetti() {
+  confettiLayer.replaceChildren();
+  const colors = ["#ffd34e", "#5ec492", "#59b2f5", "#f07268", "#fff6df", "#ffa94d"];
+  const sizes = [[12, 12], [16, 10], [10, 16], [11, 11]];
+  const zoneRect = confettiLayer.getBoundingClientRect?.();
+  const artRect = ($("#scene-art")?.getAttribute("href") ? $("#scene-art") : svg)?.getBoundingClientRect?.();
+  const useArt = zoneRect?.width > 0 && artRect?.width > 0;
+  const bgLeft = useArt ? Math.max(0, artRect.left - zoneRect.left) : 0;
+  const bgWidth = useArt ? Math.min(zoneRect.width - bgLeft, artRect.width) : 0;
+  const bgTop = useArt ? Math.max(0, artRect.top - zoneRect.top) : 0;
+  const bgHeight = useArt ? Math.min(zoneRect.height - bgTop, artRect.height) : 0;
+
+  for (const side of ["left", "right"]) {
+    const group = document.createElement("div");
+    group.className = `confetti-burst is-${side}`;
+    if (useArt) {
+      group.style.left = `${bgLeft + bgWidth * (side === "left" ? 0.08 : 0.92)}px`;
+      group.style.top = `${bgTop + bgHeight * 0.84}px`;
+      group.style.bottom = "auto";
+      group.style.right = "auto";
+    }
+    const maxRise = useArt ? Math.max(190, bgHeight * 0.72) : 280;
+    const maxSpread = useArt ? Math.max(140, bgWidth * 0.36) : 230;
+    for (let i = 0; i < 48; i++) {
+       const wave = Math.floor(i / 24);
+       const j = i % 24;
+      const piece = document.createElement("span");
+      piece.className = "confetti-piece";
+      const [w, h] = sizes[i % sizes.length];
+      piece.style.width = `${w}px`;
+      piece.style.height = `${h}px`;
+      // Fan out in varied radial directions rather than converging toward center.
+      const frac = j / 23;
+      const deg = side === "left" ? (-165 + frac * 150) : (-15 - frac * 150);
+      const rad = (deg * Math.PI) / 180;
+      const speedScale = 0.52 + ((i * 19) % 48) / 100;
+      const vx1 = Math.cos(rad) * maxSpread * speedScale * 0.78;
+      const vy1 = Math.sin(rad) * maxRise * speedScale;
+      const vx2 = vx1 * 1.18;
+      const vy2 = vy1 * 1.05;
+      piece.style.setProperty("--vx1", `${Math.round(vx1)}px`);
+      piece.style.setProperty("--vy1", `${Math.round(vy1)}px`);
+      piece.style.setProperty("--vx2", `${Math.round(vx2)}px`);
+      piece.style.setProperty("--vy2", `${Math.round(vy2)}px`);
+      piece.style.setProperty("--rot", `${(i % 2 ? 1 : -1) * (200 + (i * 29) % 240)}deg`);
+      piece.style.setProperty("--delay", `${wave * 650 + (j % 4) * 12}ms`);
+      piece.style.background = colors[i % colors.length];
+      group.append(piece);
+    }
+    confettiLayer.append(group);
+  }
+}
+
+function finishExperiment(record, { playSound = true, playBreak = false } = {}) {
+  const { frame } = record;
+  experiment.phase = "finished";
+  svg.classList.remove("in-transit");
+  if (mission) {
+    const id = mission.id;
+    const stats = session.state.stats[id] ??= { success: 0, failure: 0 };
+    if (stats.lastAttempt !== experiment.attemptId) {
+      stats.lastAttempt = experiment.attemptId;
+      stats[record.score ? "success" : "failure"]++;
+      stats.lastFailure = frame.result.failureDetails?.map(detail => detail.code) ?? [];
+      if (record.score) {
+        const work = { design, score: record.score };
+        const works = session.state.works[id] ??= { first: work, best: work };
+        works.latest = work;
+        if (record.score.total > works.best.score.total) works.best = work;
+      }
+      session.changed();
+    }
+  }
+  if (record.score) {
+    const approval = progress.recordApproval(record.score);
+    experiment.first = approval.firstApproval;
+    experiment.firstChapterCompletion = approval.firstChapterCompletion;
+    showTools();
+    showChoices(progress, mission.id);
+    showBrief(mission, progress);
+  }
+  svg.classList.toggle("approved", frame.result.passed);
+  if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
+  else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
+  session.flush().catch(() => {});
+  render();
+  if (playSound) {
+    if (frame.result.passed) sound("approved");
+    else {
+      const damage = frame.result.failureDetails?.some(d => ["buckling", "tension_strength", "compression_strength", "bending_strength"].includes(d.code));
+      if (playBreak && damage) sound("break");
+      sound("fail");
+    }
+  }
+  if (!frame.result.passed) hintVisibility.close();
+}
+
 $("#run-analysis").onclick = () => {
   if (experiment) leaveExperiment();
   pointers.reset();
@@ -884,10 +1102,14 @@ $("#run-analysis").onclick = () => {
   showForces = true;
   $("#forces").setAttribute("aria-pressed","true");
   $("#forces").textContent="힘 보기 ✓";
-  experiment = { attemptId:crypto.randomUUID(), phase: "checking", selection: selected };
+  const parityKey = mission?.id ?? FREE;
+  const attemptParity = missionParity.get(parityKey) ?? 0;
+  missionParity.set(parityKey, attemptParity ^ 1);
+  experiment = { attemptId:crypto.randomUUID(), phase: "checking", selection: selected, attemptParity };
   selected = null;
   $("#arrival-count").textContent = "출발 준비";
   $("#peak-state").textContent = "최대 위험 순간";
+  $("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
   guide("통행 실험 중에는 건설 도구가 잠겨요.");
   render();
   experiment.playback = playTraffic(design, inventory.counts, () => $("#traffic-speed").value, ({ total }) => {
@@ -900,59 +1122,130 @@ $("#run-analysis").onclick = () => {
     if (experiment.record?.samples === record.samples && !done) return;
     experiment.record = record;
     analysisResult = frame.result;
-    if (done) {
-      experiment.phase = "finished";
-      svg.classList.remove("in-transit");
-      if (mission) {
-        const id=mission.id;
-        const stats=session.state.stats[id] ??= {success:0, failure:0};
-        if (stats.lastAttempt!==experiment.attemptId) {
-          stats.lastAttempt=experiment.attemptId;
-          stats[record.score ? "success" : "failure"]++;
-          stats.lastFailure=frame.result.failureDetails?.map(detail=>detail.code) ?? [];
-          if (record.score) {
-            const work={design, score:record.score};
-            const works=session.state.works[id] ??= {first:work,best:work};
-            works.latest=work;
-            if (record.score.total>works.best.score.total) works.best=work;
-          }
-          session.changed();
+    drawTraffic(frame.active, frame.result.memberForces, {
+      moving: !done && !experiment.paused, missionId: mission?.id ?? FREE, attemptParity: experiment.attemptParity, counts: inventory.counts,
+    });
+    $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
+    if (!done) { renderStructure(); return; }
+
+    svg.classList.remove("in-transit");
+    const instant = $("#traffic-speed").value === "instant" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (!instant && frame.result.passed) {
+      const current = experiment;
+      current.phase = "celebrating";
+      svg.classList.add("approved");
+      guide("통과 완료! 교량의 모습을 확인해 보세요.");
+      render();
+      let elapsed = 0, last, celebrated = false;
+      function celebrateTick(now) {
+        if (experiment !== current) return;
+        if (current.paused) { last = undefined; current.celebrateHandle = requestAnimationFrame(celebrateTick); return; }
+        const rate = $("#traffic-speed").value;
+        if (rate === "instant") elapsed = 3.0;
+        else if (last !== undefined) elapsed += Math.min((now - last) / 1000, 0.1) * (rate === "2" ? 2 : 1);
+        last = now;
+        if (!celebrated && elapsed >= 0.5) {
+          celebrated = true;
+          spawnConfetti();
+          sound("fanfare");
+        }
+        if (elapsed >= 3.0) {
+          confettiLayer.replaceChildren();
+          finishExperiment(record, { playSound: !celebrated });
+        } else {
+          current.celebrateHandle = requestAnimationFrame(celebrateTick);
         }
       }
-      if (record.score) {
-        const approval = progress.recordApproval(record.score);
-        experiment.first = approval.firstApproval;
-        experiment.firstChapterCompletion = approval.firstChapterCompletion;
-        showTools();
-        showChoices(progress, mission.id);
-        showBrief(mission, progress);
-      }
-      svg.classList.toggle("approved", frame.result.passed);
-      if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
-      else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
+      current.celebrateHandle = requestAnimationFrame(celebrateTick);
+      return;
     }
-    drawTraffic(frame.active, frame.result.memberForces);
-    $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
-    if (done) {
-      session.flush().catch(()=>{});
-      render();
-      if(frame.result.passed) sound("approved");
-      else {
-        const damage=frame.result.failureDetails?.some(d=>["buckling","tension_strength","compression_strength","bending_strength"].includes(d.code));
-        if(damage) sound("break");
-        sound("fail");
+
+    const collapse = analyzeCollapseState(design, frame.result);
+    const deflectionOnly = !collapse && hasDeflectionOnlyFailure(frame.result);
+    if (!instant && (collapse || deflectionOnly)) {
+      const current = experiment;
+      current.phase = "collapsing";
+      const orderedWarnings = [...(frame.result.failureDetails ?? [])]
+        .filter((d) => d.memberId)
+        .sort((a, b) => (b.utilization ?? 0) - (a.utilization ?? 0))
+        .map((d) => d.memberId);
+      current.lockedWarningIds = new Set(orderedWarnings.slice(0, 2));
+      const totalDuration = collapse ? COLLAPSE_TIMING.totalS : DEFORM_TIMING.totalS;
+      const riskDuration = collapse ? COLLAPSE_TIMING.riskS : DEFORM_TIMING.riskS;
+      let elapsed = 0, last, sounded = false;
+      function tick(now) {
+        if (experiment !== current) return;
+        if (current.paused) { last = undefined; current.collapseHandle = requestAnimationFrame(tick); return; }
+        const rate = $("#traffic-speed").value;
+        if (rate === "instant") elapsed = totalDuration;
+        else if (last !== undefined) elapsed += Math.min((now - last) / 1000, 0.1) * (rate === "2" ? 2 : 1);
+        last = now;
+        current.collapseSnapshot = collapse
+          ? computeCollapseSnapshot(collapse, design, frame.result, frame.active, elapsed, x => groundAt(mission, x))
+          : computeDeflectionSnapshot(design, frame.result, frame.active, elapsed);
+        if (collapse && !sounded && elapsed >= riskDuration) { sounded = true; sound("break"); }
+        drawTraffic(current.collapseSnapshot.traffic, current.collapseSnapshot.scaledForces ?? frame.result.memberForces, {
+          moving: false, missionId: mission?.id ?? FREE, attemptParity: current.attemptParity, counts: inventory.counts,
+        });
+        renderStructure();
+        if (current.collapseSnapshot.done) {
+          finishExperiment(record, { playSound: true, playBreak: false });
+        } else {
+          current.collapseHandle = requestAnimationFrame(tick);
+        }
       }
-      if (!frame.result.passed) hintVisibility.close();
-    } else renderStructure();
+      current.collapseSnapshot = collapse
+        ? computeCollapseSnapshot(collapse, design, frame.result, frame.active, 0, x => groundAt(mission, x))
+        : computeDeflectionSnapshot(design, frame.result, frame.active, 0);
+      if (current.collapseSnapshot.exaggerated) {
+        $("#deformation-key").textContent = "변형 확대 연출 (교육용)";
+      }
+      guide(collapse
+        ? "위험 부재와 파손 과정을 관찰해 보세요."
+        : "처짐 한계를 넘었어요. 교육용 확대 변형 연출을 관찰해 보세요.");
+      render();
+      current.collapseHandle = requestAnimationFrame(tick);
+      return;
+    }
+
+    finishExperiment(record, { playSound: true, playBreak: true });
   }, error => {
     analysisResult = error;
-    experiment.phase = "finished";
     svg.classList.toggle("unstable", error.analysisStatus === "unstable");
     $("#arrival-count").textContent = "출발 보류";
-    guide(error.failureReasons[0], true);
-    render();
-    hintVisibility.close();
-    sound("fail");
+    const finishError = () => {
+      experiment.phase = "finished";
+      guide(error.failureReasons[0], true);
+      render();
+      hintVisibility.close();
+      sound("fail");
+    };
+    const instant = $("#traffic-speed").value === "instant" || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const unstable = hasUnstableFailure(error) ? analyzeUnstableState(design, error) : null;
+    if (!instant && unstable) {
+      const current = experiment;
+      current.phase = "collapsing";
+      let elapsed = 0, last;
+      function unstableTick(now) {
+        if (experiment !== current) return;
+        if (current.paused) { last = undefined; current.collapseHandle = requestAnimationFrame(unstableTick); return; }
+        const rate = $("#traffic-speed").value;
+        if (rate === "instant") elapsed = DEFORM_TIMING.totalS;
+        else if (last !== undefined) elapsed += Math.min((now - last) / 1000, 0.1) * (rate === "2" ? 2 : 1);
+        last = now;
+        current.collapseSnapshot = computeUnstableSnapshot(unstable, design, elapsed, x => groundAt(mission, x));
+        renderStructure();
+        if (current.collapseSnapshot.done) finishError();
+        else current.collapseHandle = requestAnimationFrame(unstableTick);
+      }
+      current.collapseSnapshot = computeUnstableSnapshot(unstable, design, 0, x => groundAt(mission, x));
+      $("#deformation-key").textContent = "불안정 예시 연출 (교육용)";
+      guide(`${error.failureReasons[0]} (교육용 불안정 예시 연출)`, true);
+      render();
+      current.collapseHandle = requestAnimationFrame(unstableTick);
+      return;
+    }
+    finishError();
   }, mission?.id ?? FREE, progress.toolOrder);
 };
 $("#close-hint").addEventListener("click", () => hintVisibility.close());
@@ -981,6 +1274,8 @@ document.addEventListener("keydown", (event) => {
 });
 function enter(id) {
   if (!progress.canEnter(id)) return;
+  syncRunReadyState(false);
+  effectLayer.replaceChildren();
   leaveExperiment();
   pointers.reset();
   cancelDrag();
@@ -1011,10 +1306,18 @@ installControls({
     pointers.reset();
     const playback = experiment?.playback;
     if (!playback || experiment.phase === "finished") return false;
+    experiment.paused = true;
+    const frame = experiment.record?.frame;
+    if (frame) drawTraffic(experiment.collapseSnapshot?.traffic ?? frame.active, frame.result.memberForces, {
+      moving: false, missionId: mission?.id ?? FREE, attemptParity: experiment.attemptParity, counts: inventory.counts,
+    });
     playback.pause();
     return true;
   },
-  resume() { experiment?.playback?.resume(); },
+  resume() {
+    if (experiment) experiment.paused = false;
+    experiment?.playback?.resume();
+  },
 });
 const office = createOffice(progress, enter);
 office.home();

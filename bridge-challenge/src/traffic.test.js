@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { addDesignMember, addPier, movePier, createDesign, createEditHistory, GRID_SIZE } from "./bridge-model.js";
 import { BUILD_VIEW, editorSnap, FIT_VIEW, nodeMagnetRadius, pointerRadius } from "./editor-geometry.js";
 import { analyzeBridge, ROAD_MATERIAL } from "./truss-analysis.js";
 import { createExperiment, EXPERIMENT, TRAFFIC, trafficAt, trafficRoute, trafficSchedule } from "./traffic.js";
 import { playTraffic } from "./traffic-controls.js";
+import { selectTrafficVariant, TRAFFIC_ASSETS, trafficArt, trafficFrameIndex } from "./traffic-art.js";
+import { TRAFFIC_VISUAL_SCALE } from "./traffic-display.js";
 
 const point = (x, y = 360) => ({ x, y });
 const near = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), `${a} ≠ ${b}`);
@@ -197,4 +201,71 @@ test("moving a pier to an ordinary road joint reuses its ID and moves its attach
   assert.equal(moved.design.members.at(-1).startNodeId, target.id);
   assert.ok(!moved.design.nodes.some(n => n.id === oldId));
   assert.equal(withBrace.piers[0].topNodeId, oldId);
+});
+
+test("approved traffic assets exist on disk, animate deterministically, and keep SVG fallback", () => {
+  const assetRoot = path.resolve(import.meta.dirname, "../public/assets/traffic");
+  for (const entry of Object.values(TRAFFIC_ASSETS)) {
+    for (const variant of entry.variants) {
+      for (const file of variant.frames) {
+        assert.ok(fs.existsSync(path.join(assetRoot, file)), `missing asset: ${file}`);
+      }
+    }
+  }
+  const walkerMale = selectTrafficVariant("walker", "walker-0");
+  const walkerFemale = selectTrafficVariant("walker", "walker-1");
+  assert.equal(walkerMale.id, "walker-male");
+  assert.equal(walkerFemale.id, "walker-female");
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map(i => trafficFrameIndex(walkerMale, i * walkerMale.stepM, true)),
+    [0, 1, 2, 1, 0],
+  );
+  assert.equal(trafficFrameIndex(walkerMale, 0.42, false, 2), 1);
+
+  const bikeMale = selectTrafficVariant("bicycle", "bicycle-0");
+  const bikeFemale = selectTrafficVariant("bicycle", "bicycle-1");
+  assert.equal(bikeMale.id, "bicycle-male");
+  assert.equal(bikeFemale.id, "bicycle-female");
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map(i => trafficFrameIndex(bikeMale, i * bikeMale.stepM, true)),
+    [0, 1, 2, 3, 0],
+  );
+  assert.equal(trafficFrameIndex(bikeMale, 1.35, false, 3), 3);
+
+  for (const type of ["car", "bus", "lightTruck", "heavyTruck"]) {
+    const picked = [0, 1, 2, 3].map(i => selectTrafficVariant(type, `${type}-${i}`).id);
+    assert.deepEqual(picked, [`${type}-01`, `${type}-02`, `${type}-03`, `${type}-04`]);
+    assert.equal(selectTrafficVariant(type, `${type}-2`).id, `${type}-03`);
+  }
+  for (const item of TRAFFIC) {
+    assert.ok(trafficArt(item.graphic).includes("<g"));
+  }
+});
+
+test("traffic visual scale is reduced 20% and gender placement follows mission, alternating, and repeat rules", () => {
+  assert.equal(TRAFFIC_VISUAL_SCALE, 0.8);
+
+  // Mission 1: first walker is male; repeating flips to female
+  assert.equal(selectTrafficVariant("walker", "walker-0", { missionId: "ch1-1", attemptParity: 0, counts: { walker: 1 } }).id, "walker-male");
+  assert.equal(selectTrafficVariant("walker", "walker-0", { missionId: "ch1-1", attemptParity: 1, counts: { walker: 1 } }).id, "walker-female");
+
+  // Mission 2: first bicycle is female, walker is male; repeating swaps both
+  const m2Counts = { walker: 1, bicycle: 1 };
+  assert.equal(selectTrafficVariant("bicycle", "bicycle-0", { missionId: "ch1-2", attemptParity: 0, counts: m2Counts }).id, "bicycle-female");
+  assert.equal(selectTrafficVariant("walker", "walker-0", { missionId: "ch1-2", attemptParity: 0, counts: m2Counts }).id, "walker-male");
+  assert.equal(selectTrafficVariant("bicycle", "bicycle-0", { missionId: "ch1-2", attemptParity: 1, counts: m2Counts }).id, "bicycle-male");
+  assert.equal(selectTrafficVariant("walker", "walker-0", { missionId: "ch1-2", attemptParity: 1, counts: m2Counts }).id, "walker-female");
+
+  // Multiple of same type alternate male/female
+  assert.deepEqual(
+    [0, 1, 2, 3].map(i => selectTrafficVariant("walker", `walker-${i}`, { missionId: "ch1-1", attemptParity: 0, counts: { walker: 4 } }).id),
+    ["walker-male", "walker-female", "walker-male", "walker-female"],
+  );
+
+  // Mixed walker + bicycle in other missions prioritize opposite genders
+  const mixed = { walker: 1, bicycle: 1 };
+  assert.notEqual(
+    selectTrafficVariant("walker", "walker-0", { missionId: "ch1-3", attemptParity: 0, counts: mixed }).id.split("-")[1],
+    selectTrafficVariant("bicycle", "bicycle-0", { missionId: "ch1-3", attemptParity: 0, counts: mixed }).id.split("-")[1],
+  );
 });

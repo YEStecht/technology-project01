@@ -1,8 +1,10 @@
 import { GRID_SIZE } from "./bridge-model.js";
 import { TRAFFIC } from "./traffic.js";
-import { trafficArt } from "./traffic-art.js";
+import { selectTrafficVariant, trafficArt, trafficAssetUrl, trafficFrameIndex } from "./traffic-art.js";
 
 export const EXAGGERATION = 10;
+export const TRAFFIC_VISUAL_SCALE = 0.8;
+export const TRAFFIC_VEHICLE_SCALE = 0.68;
 export function displaced(point, motion) {
   const scale = GRID_SIZE * EXAGGERATION;
   return { x: point.x + (motion?.x ?? 0) * scale, y: point.y + (motion?.y ?? 0) * scale };
@@ -15,31 +17,106 @@ export function roadPoints(a, b, profile) {
   }, motion));
 }
 
+function spriteDimensions(item, variant) {
+  const [w, h] = variant.size;
+  if (variant.targetHeight) {
+    const height = variant.targetHeight * TRAFFIC_VISUAL_SCALE;
+    return { width: (height * w) / h, height };
+  }
+  const width = item.width * GRID_SIZE * TRAFFIC_VEHICLE_SCALE;
+  return { width, height: (width * h) / w };
+}
+
+function buildSprite(ns, item, vehicle, options) {
+  const variant = selectTrafficVariant(vehicle.type, vehicle.id, options);
+  const group = document.createElementNS(ns, "g");
+  group.dataset.trip = vehicle.id;
+
+  const fallback = document.createElementNS(ns, "use");
+  fallback.setAttribute("href", "#traffic-sprite-" + item.id);
+  const scale = variant?.targetHeight ? TRAFFIC_VISUAL_SCALE : TRAFFIC_VEHICLE_SCALE;
+  fallback.setAttribute("transform", `scale(${(item.width * GRID_SIZE * scale) / 100})`);
+  fallback.style.display = "none";
+
+  if (!variant) {
+    fallback.style.display = "";
+    group.append(fallback);
+    return { group, variant: null, images: [], fallback };
+  }
+
+  const { width, height } = spriteDimensions(item, variant);
+  const x = -width * variant.anchor[0];
+  const y = -height * variant.anchor[1];
+  const images = variant.frames.map((file, index) => {
+    const image = document.createElementNS(ns, "image");
+    image.setAttribute("href", trafficAssetUrl(file));
+    image.setAttribute("x", String(x));
+    image.setAttribute("y", String(y));
+    image.setAttribute("width", String(width));
+    image.setAttribute("height", String(height));
+    image.setAttribute("preserveAspectRatio", "none");
+    if (index !== 0) image.style.display = "none";
+    image.addEventListener("error", () => {
+      group.dataset.fallback = "true";
+      images.forEach(img => { img.style.display = "none"; });
+      fallback.style.display = "";
+    });
+    group.append(image);
+    return image;
+  });
+
+  group.append(fallback);
+  return { group, variant, images, fallback };
+}
+
 export function createTrafficDisplay(svg, layer) {
   const ns = svg.namespaceURI;
   const defs = svg.querySelector("defs");
   for (const item of TRAFFIC) {
+    if (defs.querySelector("#traffic-sprite-" + item.id)) continue;
     const art = document.createElementNS(ns, "g");
     art.id = "traffic-sprite-" + item.id;
     art.innerHTML = trafficArt(item.graphic);
     defs.append(art);
   }
-  return (active = [], forces = []) => {
+  const sprites = new Map();
+  return (active = [], forces = [], options = {}) => {
+    const { moving = true } = options;
+    if (!active.length) {
+      sprites.clear();
+      layer.replaceChildren();
+      return;
+    }
     const profiles = new Map(forces.map(f => [f.memberId, f.profile]));
     const visible = new Set(active.map(v => v.id));
-    for (const sprite of [...layer.children]) if (!visible.has(sprite.dataset.trip)) sprite.remove();
+    for (const [tripId, entry] of sprites) {
+      if (!visible.has(tripId)) {
+        entry.group.remove();
+        sprites.delete(tripId);
+      }
+    }
     for (const vehicle of active) {
       const item = TRAFFIC.find(t => t.id === vehicle.type);
-      let sprite = layer.querySelector('[data-trip="' + vehicle.id + '"]');
-      if (!sprite) {
-        sprite = document.createElementNS(ns, "use");
-        sprite.dataset.trip = vehicle.id;
-        sprite.setAttribute("href", "#traffic-sprite-" + item.id);
-        layer.append(sprite);
+      if (!item) continue;
+      let entry = sprites.get(vehicle.id);
+      if (!entry) {
+        entry = buildSprite(ns, item, vehicle, options);
+        sprites.set(vehicle.id, entry);
+        layer.append(entry.group);
+      }
+      if (entry.variant && entry.group.dataset.fallback !== "true") {
+        const lastIndex = Number(entry.group.dataset.frameIndex ?? 0);
+        const frameIndex = trafficFrameIndex(entry.variant, vehicle.distance ?? 0, moving && !vehicle.falling, lastIndex);
+        entry.group.dataset.frameIndex = String(frameIndex);
+        entry.images.forEach((img, idx) => {
+          img.style.display = idx === frameIndex ? "" : "none";
+        });
       }
       const motion = profiles.get(vehicle.memberId)?.find(p => p.position === vehicle.position);
-      const { x, y } = displaced(vehicle, motion);
-      sprite.setAttribute("transform", `translate(${x} ${y}) rotate(${vehicle.angle}) translate(0 -6) scale(${item.width * GRID_SIZE / 100})`);
+      const pos = Number.isFinite(vehicle.overrideX) && Number.isFinite(vehicle.overrideY)
+        ? { x: vehicle.overrideX, y: vehicle.overrideY }
+        : displaced(vehicle, motion);
+      entry.group.setAttribute("transform", `translate(${pos.x} ${pos.y}) rotate(${vehicle.angle}) translate(0 -7)`);
     }
   };
 }

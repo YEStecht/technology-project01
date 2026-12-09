@@ -1,7 +1,7 @@
 let audio, muted = false;
 
 const notes = {talk:[420], place:[300,470], erase:[250,170], pier:[150,280], arrival:[520,690],
-  break:[140,75], fail:[260,170], approved:[440,660], chapter:[440,550,660,880]};
+  break:[140,75], fail:[260,170], approved:[440,660], fanfare:[523,659,784,1046], chapter:[440,550,660,880]};
 
 export function sound(event) {
   if (!audio || muted || audio.state !== "running") return;

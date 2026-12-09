@@ -102,3 +102,117 @@ export function trafficArt(graphic) {
   if (!Object.hasOwn(sprites, graphic)) return ''
   return `<g fill="none" stroke="${ink}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">${sprites[graphic]}</g>`
 }
+
+const assetBase = () => `${import.meta.env?.BASE_URL ?? "/"}assets/traffic/`;
+
+export const TRAFFIC_ASSETS = Object.freeze({
+  walker: {
+    variants: [
+      {
+        id: "walker-male",
+        frames: ["walker-male/frame-01.png", "walker-male/frame-02.png", "walker-male/frame-03.png"],
+        sequence: [0, 1, 2, 1],
+        restFrame: 1,
+        stepM: 0.21,
+        size: [359, 669],
+        anchor: [0.5, 0.9880418535127056],
+        targetHeight: 66,
+      },
+      {
+        id: "walker-female",
+        frames: ["walker-female/frame-01.png", "walker-female/frame-02.png", "walker-female/frame-03.png"],
+        sequence: [0, 1, 2, 1],
+        restFrame: 1,
+        stepM: 0.21,
+        size: [435, 678],
+        anchor: [0.5, 0.9882005899705014],
+        targetHeight: 66,
+      },
+    ],
+  },
+  bicycle: {
+    variants: [
+      {
+        id: "bicycle-male",
+        frames: ["bicycle-male/frame-01.png", "bicycle-male/frame-02.png", "bicycle-male/frame-03.png", "bicycle-male/frame-04.png"],
+        sequence: [0, 1, 2, 3],
+        restFrame: null,
+        stepM: 0.45,
+        size: [508, 564],
+        anchor: [0.5, 0.9858156028368794],
+        targetHeight: 72,
+      },
+      {
+        id: "bicycle-female",
+        frames: ["bicycle-female/frame-01.png", "bicycle-female/frame-02.png", "bicycle-female/frame-03.png", "bicycle-female/frame-04.png"],
+        sequence: [0, 1, 2, 3],
+        restFrame: null,
+        stepM: 0.45,
+        size: [482, 582],
+        anchor: [0.5, 0.9862542955326461],
+        targetHeight: 72,
+      },
+    ],
+  },
+  car: {
+    variants: [
+      { id: "car-01", frames: ["car-01.png"], size: [166, 102], anchor: [0.5, 1] },
+      { id: "car-02", frames: ["car-02.png"], size: [164, 102], anchor: [0.5, 1] },
+      { id: "car-03", frames: ["car-03.png"], size: [167, 102], anchor: [0.5, 1] },
+      { id: "car-04", frames: ["car-04.png"], size: [168, 102], anchor: [0.5, 1] },
+    ],
+  },
+  bus: {
+    variants: [
+      { id: "bus-01", frames: ["bus-01.png"], size: [182, 122], anchor: [0.5, 1] },
+      { id: "bus-02", frames: ["bus-02.png"], size: [173, 122], anchor: [0.5, 1] },
+      { id: "bus-03", frames: ["bus-03.png"], size: [174, 121], anchor: [0.5, 1] },
+      { id: "bus-04", frames: ["bus-04.png"], size: [182, 124], anchor: [0.5, 1] },
+    ],
+  },
+  lightTruck: {
+    variants: [
+      { id: "lightTruck-01", frames: ["lightTruck-01.png"], size: [179, 105], anchor: [0.5, 1] },
+      { id: "lightTruck-02", frames: ["lightTruck-02.png"], size: [180, 104], anchor: [0.5, 1] },
+      { id: "lightTruck-03", frames: ["lightTruck-03.png"], size: [176, 104], anchor: [0.5, 1] },
+      { id: "lightTruck-04", frames: ["lightTruck-04.png"], size: [178, 104], anchor: [0.5, 1] },
+    ],
+  },
+  heavyTruck: {
+    variants: [
+      { id: "heavyTruck-01", frames: ["heavyTruck-01.png"], size: [197, 105], anchor: [0.5, 1] },
+      { id: "heavyTruck-02", frames: ["heavyTruck-02.png"], size: [193, 105], anchor: [0.5, 1] },
+      { id: "heavyTruck-03", frames: ["heavyTruck-03.png"], size: [200, 105], anchor: [0.5, 1] },
+      { id: "heavyTruck-04", frames: ["heavyTruck-04.png"], size: [195, 105], anchor: [0.5, 1] },
+    ],
+  },
+});
+
+export function selectTrafficVariant(type, tripId = "", { missionId, attemptParity = 0, counts = {} } = {}) {
+  const entry = TRAFFIC_ASSETS[type];
+  if (!entry) return null;
+  const match = String(tripId).match(/-(\d+)$/);
+  const seq = match ? Number(match[1]) : [...String(tripId)].reduce((a, c) => a + c.charCodeAt(0), 0);
+  if (type === "walker" || type === "bicycle") {
+    const mixed = (counts.walker ?? 0) > 0 && (counts.bicycle ?? 0) > 0;
+    let baseStart = 0;
+    if (missionId === "ch1-1" && type === "walker") baseStart = 0;
+    else if (missionId === "ch1-2" && type === "bicycle") baseStart = 1;
+    else if (missionId === "ch1-2" && type === "walker") baseStart = 0;
+    else if (type === "bicycle" && mixed) baseStart = 1;
+    const genderIndex = (baseStart + (attemptParity % 2) + seq) % entry.variants.length;
+    return entry.variants[genderIndex];
+  }
+  return entry.variants[seq % entry.variants.length];
+}
+
+export function trafficAssetUrl(file) {
+  return assetBase() + file;
+}
+
+export function trafficFrameIndex(variant, distance = 0, moving = true, lastIndex = 0) {
+  if (!variant?.sequence) return 0;
+  if (!moving) return Number.isInteger(variant.restFrame) ? variant.restFrame : lastIndex;
+  const step = Math.floor(Math.max(0, distance) / variant.stepM);
+  return variant.sequence[step % variant.sequence.length];
+}
