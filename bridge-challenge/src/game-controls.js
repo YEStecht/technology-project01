@@ -6,6 +6,13 @@ const notes = {talk:[420], place:[300,470], erase:[250,170], pier:[150,280], arr
 export function sound(event) {
   if (!audio || muted || audio.state !== "running") return;
   try {
+    if(event==="sketch") {
+      const duration=1.1, buffer=audio.createBuffer(1,Math.floor(audio.sampleRate*duration),audio.sampleRate), data=buffer.getChannelData(0);
+      for(let i=0;i<data.length;i++) data[i]=(Math.random()*2-1)*(.3+.7*Math.abs(Math.sin(i/audio.sampleRate*22)));
+      const source=audio.createBufferSource(), filter=audio.createBiquadFilter(), gain=audio.createGain();
+      source.buffer=buffer;filter.type="bandpass";filter.frequency.value=1700;gain.gain.value=.025;
+      source.connect(filter).connect(gain).connect(audio.destination);source.start();return;
+    }
     notes[event].forEach((hz,i)=>{
       const oscillator=audio.createOscillator(), gain=audio.createGain();
       const at=audio.currentTime+i*.075;

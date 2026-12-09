@@ -1,3 +1,4 @@
+import { learningCard } from "./workbench.js";
 import { missionArtUrl } from "./mission-art.js";
 import { CHAPTER, FREE, MISSIONS, missionById } from "./missions.js";
 import { TOOLS } from "./construction-tools.js";
@@ -24,7 +25,7 @@ const symbols = {
 };
 const icon = name => `<svg class="office-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${symbols[name]}</svg>`;
 
-export function createOffice(progress, enter) {
+export function createOffice(progress, enter, getState) {
   const root = document.querySelector("#office-flow");
   const editor = document.querySelector(".game-shell");
   let timer;
@@ -34,7 +35,7 @@ export function createOffice(progress, enter) {
   const frameBox=root.parentElement;
   function fitPage(){
     if(root.hidden || !root.offsetHeight) return;
-    root.style.setProperty("--page-fit",String(Math.min(1,(frameBox.clientHeight-2)/root.offsetHeight)));
+    root.style.setProperty("--page-fit", ["gallery", "work", "growth", "secret"].includes(root.dataset.screen) ? "1" : String(Math.min(1,(frameBox.clientHeight-2)/root.offsetHeight)));
   }
   const sizeObserver=new ResizeObserver(fitPage);
   sizeObserver.observe(frameBox);sizeObserver.observe(root);
@@ -46,6 +47,8 @@ export function createOffice(progress, enter) {
     root.dataset.screen = name;
     document.querySelector("#back-office").hidden=name==="title";
     root.innerHTML = html;
+    frameBox.scrollTop = 0;
+    root.scrollTop = 0;
     fitPage();
     root.onclick = event => actions[event.target.closest("[data-action]")?.dataset.action]?.();
     root.focus({preventScroll:true});
@@ -70,12 +73,87 @@ export function createOffice(progress, enter) {
     scene("office", (complete ? souvenir("reward","rewards/rosette-01.png","첫 로제트 확인") +
       souvenir("letter","letters/letter-closed.png","시장의 축하 편지 열기") : "") +
       `<nav class="office-menu" aria-label="사무소 메뉴">${button("list",icon("list")+"건설 의뢰")}
-      <button disabled>${icon("book")}<span>작품집<small>준비 중</small></span></button>
+      ${button("gallery",icon("book")+"작품집")}
       <button disabled>${icon("cup")}<span>명예의 전당<small>준비 중</small></span></button>
       <button data-action="free" ${complete ? "" : "disabled"}>${icon("free")}<span>자유 설계${complete ? "" : "<small>"+icon("lock")+" 잠김</small>"}</span></button></nav>
       <div class="desk-help">${button("tutorial","이용 안내")}</div>`,
-      {list, tutorial:()=>{tutorialBack=home;tutorial();}, free:()=>startEditor(FREE), letter:()=>{letterBack=home;letter();}, reward:()=>reward()});
+      {list, gallery, tutorial:()=>{tutorialBack=home;tutorial();}, free:()=>startEditor(FREE), letter:()=>{letterBack=home;letter();}, reward:()=>reward()});
   }
+  const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  function preview(m, design) {
+    const nodes = new Map((Array.isArray(design?.nodes) ? design.nodes : []).map(n=>[n.id,n]));
+    const point = n => n && Number.isFinite(n.x) && Number.isFinite(n.y);
+    const line = (a,b,type) => point(a)&&point(b) ? `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${({road:'#4b5663',truss:'#d09040',rib:'#c85d44',tower:'#a5afb7',cable:'#9bb0bc',pier:'#9ca5aa'})[type] ?? '#d09040'}" stroke-width="${type==='road'?12:type==='pier'?15:7}" stroke-linecap="round"/>` : '';
+    const piers=(Array.isArray(design?.piers)?design.piers:[]).map(p=>line(nodes.get(p.topNodeId),p.ground,'pier')).join('');
+    const members=(Array.isArray(design?.members)?design.members:[]).map(p=>line(nodes.get(p.startNodeId),nodes.get(p.endNodeId),p.type??'truss')).join('');
+    const pts=[...nodes.values(),...(design.piers??[]).map(p=>p.ground),...m.supports].filter(point);
+    const left=Math.max(0,Math.min(...pts.map(p=>p.x))-45), right=Math.min(960,Math.max(...pts.map(p=>p.x))+45);
+    const ground=m.terrain.ground;
+    const top=Math.min(320,...pts.map(p=>p.y))-30, bottom=Math.max(...ground.map(p=>p[1]),...pts.map(p=>p.y))+15;
+    const terrain=`<path d="M${ground.map(p=>p.join(',')).join('L')}L960,${bottom}L0,${bottom}Z" fill="#b5a184" stroke="#897456" stroke-width="3"/>`;
+    const water=m.order===5?'':`<rect x="0" y="${m.terrain.waterY}" width="960" height="${bottom-m.terrain.waterY}" fill="#a6cbd3"/>`;
+    const supports=[...m.supports,...(m.archSeats??[])].map(p=>`<path d="M${p.x},${p.y}l-10,12h20Z" fill="#626b68"/>`).join('');
+    return `<svg viewBox="${left} ${top} ${right-left} ${bottom-top}" role="img" aria-label="저장된 교량 설계"><rect x="0" y="${top}" width="960" height="${bottom-top}" fill="#f5eedc"/>${water}${terrain}${supports}${piers}${members}</svg>`;
+  }
+  function tabs(){return `<nav class="gallery-tabs">${button('gallery','나의 작품집')}${button('growth','나의 성장 기록')}</nav>`;}
+  function gallery() {
+    const state=getState(), actions={home,growth,gallery};
+    const cards=MISSIONS.map(m=>{
+      const best=progress.best(m.id), done=progress.approved(m.id), saved=state.works?.[m.id]?.best;
+      const work=saved && (!best || saved.score?.total===best.total)?saved:null;
+      actions[m.id]=()=>workDetail(m);
+      const locked=!progress.canEnter(m.id)&&!done;
+      return `<button class="gallery-card" data-action="${m.id}" aria-label="미션 ${m.order}: ${m.title}" ${!done?'disabled':''}><span class="gallery-art">${work?.design?preview(m,work.design):locked?icon('lock'):done?'이미지 없음':icon('free')}<small>${String(m.order).padStart(2,'0')}</small></span><span class="gallery-card-copy"><strong>${best?best.total+'점':locked?'잠김':done?'승인 완료':'미완료'}</strong></span></button>`;
+    }).join('');
+    page('gallery',`<section class="desk-paper wide gallery-paper">${tabs()}<div class="gallery-grid">${cards}</div></section>`,actions);
+  }
+  function statTiles(items) {
+    return `<div class="gallery-stats" style="--stat-count:${items.length}">${items.map(([label,value])=>`<div><strong>${value}</strong><span>${label}</span></div>`).join('')}</div>`;
+  }
+  function radar(score){
+    const values=[count(score.economy),count(score.strength),count(score.service)], max=[300,400,300], center=[120,88], axes=[[0,-55],[47.63,27.5],[-47.63,27.5]];
+    const points=r=>axes.map(([x,y],i)=>[center[0]+x*r[i],center[1]+y*r[i]]);
+    const polygon=p=>p.map(v=>v.join(',')).join(' ');
+    const p=points(values.map((v,i)=>Math.min(1,v/max[i])**3)), colors=['#d6a12e','#518fce','#39a18a'];
+    const grids=[.25,.5,.75,1].map(v=>`<polygon points="${polygon(points([v,v,v]))}" fill="none" stroke="#cbbda2"/>`).join('');
+    const edges=p.map((a,i)=>{const b=p[(i+1)%3];return `<linearGradient id="radar-edge-${i}" gradientUnits="userSpaceOnUse" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"><stop stop-color="${colors[i]}"/><stop offset="1" stop-color="${colors[(i+1)%3]}"/></linearGradient><line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="url(#radar-edge-${i})" stroke-width="3" stroke-linecap="round"/>`;}).join('');
+    const labels=[[120,12],[191,132],[49,132]].map(([x,y],i)=>`<text x="${x}" y="${y}" text-anchor="middle" font-size="12" fill="#493924">${['경제성','강도','안정성'][i]}</text><text x="${x}" y="${y+19}" text-anchor="middle" font-size="19" font-weight="bold" fill="${['#91631b','#356c9c','#287c68'][i]}">${values[i]}<tspan font-size="10">/${max[i]}</tspan></text>`).join('');
+    return `<svg class="gallery-radar" viewBox="0 0 240 158" role="img" aria-label="경제성 ${values[0]}, 강도 ${values[1]}, 안정성 ${values[2]}">${grids}${points([1,1,1]).map(a=>`<line x1="120" y1="88" x2="${a[0]}" y2="${a[1]}" stroke="#cbbda2"/>`).join('')}<g class="radar-motion"><polygon points="${polygon(p)}" fill="#8caeb2" fill-opacity=".16"/>${edges}${p.map((a,i)=>`<circle cx="${a[0]}" cy="${a[1]}" r="3" fill="${colors[i]}"/>`).join('')}</g>${labels}</svg>`;
+  }
+  function workDetail(m) {
+    const state=getState(), best=progress.best(m.id), saved=state.works?.[m.id]?.best;
+    const work=saved && (!best || saved.score?.total===best.total)?saved:null, score=work?.score;
+    page('work',`<section class="desk-paper wide gallery-paper"><header class="gallery-head"><h1>${String(m.order).padStart(2,'0')}. ${m.title}</h1>${button('gallery','‹ 작품집')}</header><div class="gallery-detail"><figure><div class="gallery-large">${work?.design?preview(m,work.design):'<p>저장된 최고 승인 작품이 없어요.</p>'}</div><figcaption>최고 승인 작품</figcaption>${progress.approved(m.id)?button('secret','📖 설계의 비밀'):''}</figure><div class="gallery-info"><span class="gallery-score-label">최고 승인 점수</span><div class="gallery-score"><strong>${best?.total??score?.total??'—'}</strong><span>/ 1000점</span></div>${score?radar(score):''}</div></div></section>`,{gallery,secret:()=>secret(m)});
+  }
+  function secret(m){page('secret',`<section class="desk-paper wide gallery-paper"><header class="gallery-head"><h1>설계의 비밀 ${String(m.order).padStart(2,'0')}</h1>${button('back','‹ 작품')}</header><article class="secret-note">${learningCard(m)}<p class="secret-sign">— 선배 설계사</p></article></section>`,{back:()=>workDetail(m)});}
+  function growth(selected=MISSIONS[0].id){
+    const state=getState(), rows=MISSIONS.map(m=>[count(state.stats?.[m.id]?.success),count(state.stats?.[m.id]?.failure)]), sums=rows.reduce((a,b)=>[a[0]+b[0],a[1]+b[1]],[0,0]);
+    const max=Math.max(1,...rows.map(r=>r[0]+r[1]));
+    const bars=rows.map(([s,f],i)=>`<button type="button" class="growth-bar" data-mission="${i}" aria-pressed="false" aria-label="미션 ${i+1}, 승인 ${s}회, 보류 ${f}회"><b data-count="${s+f}">${s+f}</b><span class="growth-stack" style="--delay:${i*45}ms"><i style="height:${100*f/max}%" class="growth-hold"></i><i style="height:${100*s/max}%" class="growth-pass"></i></span><span>${i+1}</span></button>`).join('');
+    page('growth',`<section class="desk-paper wide gallery-paper">${tabs()}${statTiles([['미션 완료',`${MISSIONS.filter(m=>progress.approved(m.id)).length}/8`],['도전',sums[0]+sums[1]],['승인',sums[0]],['보류',sums[1]]])}<div class="growth-charts"><article><strong>미션별 도전 기록</strong><div class="growth-legend"><span>승인</span><span>보류</span></div><div class="growth-bars">${bars}</div><small>미션 번호 또는 막대를 눌러보세요.</small></article><article id="growth-detail" aria-live="polite"></article></div></section>`,{gallery,growth});
+    function animateNumber(el, value, suffix=''){
+      if(!el || reduced.matches || !Number.isFinite(value)) return;
+      const start=performance.now();
+      function tick(now){if(!el.isConnected)return;const t=Math.min(1,(now-start)/950);el.textContent=Math.round(value*(1-(1-t)**3))+suffix;if(t<1)requestAnimationFrame(tick);}
+      requestAnimationFrame(tick);
+    }
+    function choose(i){
+      const m=MISSIONS[i]; if(!m)return;
+      root.querySelectorAll('.growth-bar').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+      const history=(state.stats?.[m.id]?.scoreHistory??[]).filter(v=>Number.isFinite(v)&&v>=0&&v<=1000).slice(-100);
+      const best=progress.best(m.id)?.total??(history.length?Math.max(...history):null);
+      const points=history.map((v,j)=>[history.length===1?185:38+j*300/Math.max(1,history.length-1),108-v*.08]);
+      const peak=history.indexOf(best);
+      const graph=history.length?`<svg viewBox="0 0 360 140" role="img" aria-label="최근 승인 점수 변화">${[0,250,500,750,1000].map(v=>`<line x1="32" x2="342" y1="${108-v*.08}" y2="${108-v*.08}" stroke="#d4c7ab" stroke-dasharray="3 3"/><text x="29" y="${112-v*.08}" text-anchor="end" font-size="10">${v}</text>`).join('')}<polyline class="growth-line" pathLength="1" points="${points.map(p=>p.join(',')).join(' ')}" fill="none" stroke="#507c59" stroke-width="2.5"/>${points.map(([x,y],j)=>`<g class="growth-point" style="--delay:${j*900/Math.max(1,history.length-1)}ms"><title>${history[j]}점</title>${j===peak?`<path transform="translate(${x} ${y}) scale(1.8)" d="M0 -5L1.5 -1.5L5 -1.5L2.5 1L3 4.5L0 2.5L-3 4.5L-2.5 1L-5 -1.5L-1.5 -1.5Z" fill="#e9b43e" stroke="#91651c" stroke-width=".65"/>`:`<circle cx="${x}" cy="${y}" r="3" fill="#507c59"/>`}${history.length<=8?`<text x="${x}" y="${y-(j===peak?14:9)}" text-anchor="middle" font-size="11" fill="#315b43">${history[j]}</text>`:''}</g>${history.length<=8||j===0||j===history.length-1?`<text x="${x}" y="126" text-anchor="middle" font-size="10">${j+1}회</text>`:''}`).join('')}</svg>`:'<p class="growth-empty">새 승인 기록부터 점수 변화가 표시돼요.</p>';
+      const detail=root.querySelector('#growth-detail');
+      detail.innerHTML=`<strong>미션 ${String(m.order).padStart(2,'0')} · 점수 변화</strong><div class="growth-best"><span>최고 승인 점수</span><b>${best??'—'}</b></div>${graph}<small>★ 최고 기록 · 최근 최대 100회 승인</small>`;
+      animateNumber(detail.querySelector('.growth-best b'),best);
+    }
+    root.querySelectorAll('.growth-bar').forEach((b,i)=>{b.onclick=()=>choose(i);animateNumber(b.querySelector('b'),rows[i][0]+rows[i][1]);});
+    root.querySelectorAll('.gallery-stats strong').forEach(el=>{const [v,suffix]=el.textContent.split('/');animateNumber(el,Number(v),suffix?'/'+suffix:'');});
+    choose(Math.max(0,MISSIONS.findIndex(m=>m.id===selected)));
+  }
+
   function tutorial() {
     page("tutorial", `<article class="desk-paper"><small>사무소 이용 안내</small><h1>첫 다리를 놓는 법</h1>
       <ol><li>건설 의뢰에서 주민의 사연과 현장 조건을 읽고 의뢰를 수락하세요.</li>
@@ -179,7 +257,7 @@ export function createOffice(progress, enter) {
       ${button("letter","시장의 축하 편지")}</article>`, {letter:()=>{letterBack=()=>reward(score,m);letter();}});
   }
   function back(){
-    const routes={office:home,list:home,commission:list,tools:()=>commission(activeId),site:()=>commission(activeId),
+    const routes={office:home,list:home,gallery:home,work:gallery,growth:gallery,secret:gallery,commission:list,tools:()=>commission(activeId),site:()=>commission(activeId),
       tutorial:tutorialBack,letter:letterBack,paper:letter,reward:home};
     routes[root.dataset.screen]?.();
   }

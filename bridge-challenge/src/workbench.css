@@ -124,3 +124,9 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 #scene-art[href] ~ #bank-signs text,
 #scene-art[href] ~ .draft-marks text { paint-order:stroke; stroke:#fff6df; stroke-width:3px; }
 #scene-art[href] ~ .draft-marks text { stroke:#433b35; }
+
+#secret-card {background-color:#fff5dc;background-image:linear-gradient(#b9a98b22 1px,transparent 1px),linear-gradient(90deg,#b9a98b22 1px,transparent 1px);background-size:20px 20px;color:#51483c;font-family:"나눔손글씨 바른정신","NanumBarunJeongsin","Malgun Gothic",sans-serif;}
+.secret-reveal svg {animation:secret-draw 1.1s ease-out both;}
+.secret-reveal div {animation:secret-draw .8s .65s ease-out both;}
+@keyframes secret-draw {from{clip-path:polygon(0 0,0 0,0 0);}to{clip-path:polygon(0 0,200% 0,0 200%);}}
+@media(prefers-reduced-motion:reduce){.secret-reveal svg,.secret-reveal div{animation:none;}}

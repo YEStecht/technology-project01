@@ -381,7 +381,15 @@ function render() {
   $("#analysis-note").hidden=!experiment?.inspect;
   $("#secret-card").hidden=!experiment?.first;
   $("#result-learning").hidden=!experiment?.first;
-  if(experiment?.first) $("#secret-card").innerHTML=learningCard(mission);
+  if(experiment?.first && !experiment.stamping && !experiment.secretShown) {
+    experiment.secretShown = true;
+    $("#secret-card").innerHTML=learningCard(mission);
+    $("#result-learning").open = true;
+    $("#secret-card").classList.remove("secret-reveal");
+    void $("#secret-card").offsetWidth;
+    $("#secret-card").classList.add("secret-reveal");
+    sound("sketch");
+  }
   const canRun = roadConnected && Object.values(inventory.counts).some(Boolean);
   $("#run-analysis").disabled = !canRun || (locked && !finished);
   $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
@@ -1121,6 +1129,7 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
       stats[record.score ? "success" : "failure"]++;
       stats.lastFailure = frame.result.failureDetails?.map(detail => detail.code) ?? [];
       if (record.score) {
+        stats.scoreHistory = [...(stats.scoreHistory ?? []), record.score.total].slice(-100);
         const work = { design, score: record.score };
         const works = session.state.works[id] ??= { first: work, best: work };
         works.latest = work;
@@ -1273,6 +1282,16 @@ $("#run-analysis").onclick = () => {
     $("#arrival-count").textContent = "출발 보류";
     const finishError = () => {
       experiment.phase = "finished";
+      if (mission && hasUnstableFailure(error)) {
+        const stats = session.state.stats[mission.id] ??= {success:0,failure:0};
+        if (stats.lastAttempt !== experiment.attemptId) {
+          stats.lastAttempt = experiment.attemptId;
+          stats.failure++;
+          stats.lastFailure = error.failureDetails?.map(detail=>detail.code) ?? [];
+          session.changed();
+          session.flush().catch(()=>{});
+        }
+      }
       guide(error.failureReasons[0], true);
       presentResultStamp();
       hintVisibility.close();
@@ -1377,7 +1396,7 @@ installControls({
     experiment?.playback?.resume();
   },
 });
-const office = createOffice(progress, enter);
+const office = createOffice(progress, enter, () => session.state);
 office.home();
 if(session.state.settings.grid===false) $("#toggle-grid").click();
 $("#traffic-speed").value=session.state.settings.speed ?? "1";

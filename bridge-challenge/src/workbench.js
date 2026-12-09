@@ -75,8 +75,8 @@ const diagrams = [
 ];
 export function learningCard(m) {
   const [path,label,description]=diagrams[m.order-1];
-  return `<svg viewBox="0 0 160 70" role="img" aria-label="${label}"><path d="${path}" fill="none" stroke="#38624f" stroke-width="4"/>
-    <path d="M76 2v12m-5-5 5 5 5-5" fill="none" stroke="#9f4a28" stroke-width="3"/></svg>
+  return `<svg viewBox="0 0 160 70" role="img" aria-label="${label}"><path d="${path}" fill="none" stroke="#65594b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M76 2v12m-5-5 5 5 5-5" fill="none" stroke="#a4513c" stroke-width="2.5" stroke-linecap="round"/></svg>
     <div><strong>설계의 비밀 · ${label}</strong><p>${m.knowledge} ${description}</p></div>`;
 }
 export function axialColor(force) {
