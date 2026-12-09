@@ -210,3 +210,129 @@ body:has(.game-shell:not([hidden])) #fullscreen::before { content:"⛶"; }
 @media(prefers-reduced-motion:reduce) {
   .build-effect-burst,.confetti-layer { display:none; }
 }
+
+/* Responsive stage: keep the SVG and screen-space controls in the same rectangle. */
+body:has(.game-shell:not([hidden])) { background:#26352f; }
+.game-shell .design-canvas { background:#26352f; }
+.game-shell .design-heading > div:first-child {
+  background:#fff9e8ed; border-radius:6px 6px 0 0; padding:4px 8px 2px;
+  text-shadow:none; box-shadow:0 1px 3px #26352f33;
+}
+.game-shell .design-heading .budget-strip {
+  background:#fff9e8ed; border-radius:0 0 6px 6px; padding:3px 8px;
+  text-shadow:none; flex-wrap:nowrap; white-space:nowrap;
+}
+.game-shell .design-heading h2 { margin:0; line-height:1.1; }
+.game-shell .design-tools .item-group { flex-wrap:nowrap; }
+.game-shell .design-tools .item-slot { min-width:0; flex-shrink:1; }
+.game-shell .design-footer { width:max-content; }
+.game-shell .design-tools .item-slot:disabled { opacity:.75; }
+.game-shell .experiment-strip { gap:4px 10px; }
+.game-shell .experiment-strip::after { content:"인장 ━ 파랑　압축 ┄ 빨강　≈ 0 회색　위험 노랑"; }
+.game-shell .experiment-strip:has(#forces[aria-pressed="false"])::after { content:"위험 부재: 노랑"; }
+@media (min-height:541px) {
+  body:has(.game-shell:not([hidden])) { --stage-w:min(100vw,184.6153846dvh); --stage-h:min(100dvh,54.1666667vw); }
+  body:has(.game-shell:not([hidden])) .game-nav,
+  .game-shell { inset:auto; left:50%; top:50%; width:var(--stage-w); height:var(--stage-h); transform:translate(-50%,-50%); }
+  .game-shell .design-zone { --dock:56px; }
+  .game-shell .design-heading > div:first-child { max-width:calc(50% - 155px); }
+  .game-shell .analysis-result { max-height:calc(100% - 100px); }
+}
+@media (max-width:1050px) {
+  .game-shell .camera-bar button { min-width:32px; padding:2px; }
+  .game-shell .design-heading h2 { font-size:15px; }
+  .game-shell .design-heading .budget-strip { font-size:11px; top:calc(var(--hud-top) + 22px); }
+  .game-shell .design-tools .item-slot { width:clamp(36px,5.6vw,58px); font-size:11px; }
+  .game-shell .analysis-result { width:min(35vw,320px); }
+}
+@media (max-height:540px) and (orientation:landscape) {
+  .game-shell .design-heading > div:first-child { max-width:calc(50% - 145px); }
+  .game-shell .design-heading .budget-strip { font-size:11px; }
+  .game-shell .experiment-strip { max-width:calc(100% - 100px); }
+}
+#office-frame:has(.office-scene) { background:#26352f; }
+#office-frame #office-flow:has(.office-scene) { padding:0; background:transparent; }
+#office-flow .office-scene { width:min(100%,calc((100dvh - 48px)*1.7777778)); aspect-ratio:16/9; container-type:inline-size; background-size:100% 100%; background-position:center; }
+#office-flow .office-menu { position:absolute; left:50%; bottom:2%; transform:translateX(-50%); margin:0; width:78%; max-width:760px; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1cqw; }
+#office-flow .office-menu button { min-width:0; min-height:0; height:clamp(32px,9cqw,88px); font-size:clamp(9px,2.2cqw,25px); padding:.25em .15em; gap:.15em; white-space:nowrap; border-radius:clamp(4px,1cqw,13px); }
+#office-flow .office-menu small { font-size:.65em; }
+#office-flow .office-menu button > .office-icon { width:1.4em; height:1.4em; }
+#office-flow .title-start button { min-height:0; font-size:clamp(15px,3.5cqw,44px); }
+#office-flow .desk-help button { min-height:0; font-size:clamp(10px,1.7cqw,20px); padding:.3em .65em; }
+#office-flow .office-scene [data-action="letter"] { left:37%; top:61%; width:11%; min-height:0; }
+#office-flow .office-scene [data-action="reward"] { top:23%; min-height:0; }
+#office-flow .letter-copy { inset:25% 19% 18% 23%; gap:.4em; }
+#office-flow .letter-copy p { font-size:clamp(11px,2.2vh,18px); }
+
+/* Final HUD polish: keep result controls clear of the scene. */
+.game-shell:is([data-phase="result"],[data-phase="inspect"]) .speed-label,
+.game-shell:is([data-phase="result"],[data-phase="inspect"]) #mentor { display:none; }
+.game-shell .experiment-strip::after,
+.game-shell .experiment-strip:has(#forces[aria-pressed="false"])::after { content:none; }
+.hud-force-key { display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; font-weight:700; }
+.hud-force-key .force-tension { color:#155bb4; }
+.hud-force-key .force-compression { color:#b72d28; }
+.hud-force-key .force-zero { color:#626968; }
+.hud-force-key .force-risk { color:#795500; background:#ffdf69; border-radius:3px; padding:1px 4px; }
+.experiment-strip:has(#forces[aria-pressed="false"]) .hud-force-key > :not(.force-risk) { display:none; }
+@media (max-width:900px), (max-height:540px) {
+  .hud-force-key { gap:4px; }
+  .hud-force-key span { font-size:11px; }
+}
+/* Only use the upper letterbox when it has useful vertical room. */
+@media (min-height:541px) and (max-aspect-ratio: 1/1) {
+  .game-shell[data-phase="result"] .analysis-result {
+    top:auto; bottom:calc(100% + 8px); left:50%; right:auto;
+    transform:translateX(-50%); width:min(92%,620px); max-width:92%;
+    max-height:calc((100dvh - var(--stage-h))/2 - 16px);
+    padding:8px 12px; font-size:clamp(12px,1.8vw,16px); z-index:5;
+  }
+  .game-shell[data-phase="result"] #result-title { font-size:clamp(16px,2.3vw,23px); }
+  .game-shell[data-phase="result"] :is(#result-summary,#mission-score) { margin:.35em 0; }
+}
+/* Move the office navigation visually without changing the measured frame. */
+body:has(#office-frame:not([hidden]) .office-scene) .game-nav {
+  transform:translateY(max(0px,calc((100dvh - 56px - 56.25vw)/2)));
+  z-index:5;
+}
+
+/* Result ceremony and compact report. No changes to analysis or scoring. */
+#result-stamp[hidden], #result-overview [hidden], #result-learning[hidden], #secret-card[hidden] { display:none !important; }
+#result-stamp { position:absolute; inset:0; z-index:8; display:grid; place-items:center; pointer-events:none; color:#286048; }
+#result-stamp[data-state="failure"] { color:#a03532; }
+#result-stamp span { font:clamp(34px,7vw,94px)/1.15 "Office Do Hyeon",sans-serif; letter-spacing:.08em; padding:.18em .45em; border:.09em double currentColor; background:transparent; box-shadow:none; transform:rotate(-8deg); animation:result-impact .25s cubic-bezier(.2,.8,.3,1) both; }
+@keyframes result-impact { 0% { opacity:0; transform:rotate(-8deg) scale(1.65); } 75% { opacity:1; transform:rotate(-8deg) scale(.94); } 100% { opacity:1; transform:rotate(-8deg) scale(1); } }
+.game-shell .analysis-result #result-title { display:block; border:0; padding:0; transform:none; animation:none; font-size:clamp(16px,1.7vw,24px); }
+#result-total { font:clamp(23px,3vw,42px)/1.15 "Office Do Hyeon",sans-serif; color:#286048; margin:.2em 0; }
+#result-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+#result-metrics div { display:grid; text-align:center; padding:4px 2px; background:#e1eee4; border-radius:4px; font-size:.88em; }
+#result-metrics strong { font-size:1.1em; white-space:nowrap; }
+#result-cause { color:#a03532; font-weight:700; margin:.35em 0; }
+.result-feedback p { display:grid; grid-template-columns:4.6em 1fr; gap:6px; margin:.35em 0; line-height:1.35; font-size:.94em; }
+.result-feedback strong { color:#286048; }
+.result-feedback p:last-child strong { color:#80542e; }
+#result-details,#result-learning { margin:.35em 0; font-size:.88em; }
+#result-details summary,#result-learning summary { cursor:pointer; font-weight:700; }
+.game-shell .analysis-result button { margin:3px 2px 0 0; min-height:30px; padding:5px 8px; font-size:.92em; }
+.game-shell[data-phase="inspect"] #result-overview { display:none; }
+@media (max-width:900px),(max-height:540px) {
+ .game-shell[data-phase="result"] .analysis-result { top:calc(var(--hud-top) + var(--key) + 5px); bottom:auto; left:auto; right:var(--hud-right); transform:none; width:min(47%,350px); max-width:47%; max-height:calc(100% - var(--key) - 58px); padding:7px 9px; font-size:12px; }
+ .game-shell[data-phase="result"] #result-total { font-size:25px; }
+ .result-feedback p { grid-template-columns:4.5em 1fr; gap:4px; }
+}
+@media (min-height:541px) and (max-aspect-ratio: 1/1) {
+ .game-shell[data-phase="result"] .analysis-result { top:auto; bottom:calc(100% + 8px); left:50%; right:auto; transform:translateX(-50%); width:min(92%,620px); max-width:92%; max-height:calc((100dvh - var(--stage-h))/2 - 16px); }
+}
+@media(prefers-reduced-motion:reduce) { #result-stamp span { animation:none; } }
+
+/* Minimal experiment display controls; keep the scene unobstructed. */
+.game-shell .traffic-toolbar .experiment-strip { position:static; transform:none; width:auto; max-width:none; margin:0; padding:0; background:none; border:0; box-shadow:none; display:flex; flex-wrap:nowrap; order:-2; }
+.game-shell .traffic-toolbar .experiment-strip[hidden] { display:none !important; }
+.game-shell .traffic-toolbar .experiment-strip::after { content:none !important; }
+.force-toggle { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; color:#173b2c; font-weight:700; font-size:clamp(12px,1.2vw,16px); text-shadow:0 1px 2px #fff9e8,1px 0 #fff9e8,-1px 0 #fff9e8; cursor:pointer; min-height:32px; }
+.force-toggle input { width:17px; height:17px; margin:0; accent-color:#286048; cursor:pointer; }
+.force-toggle input:focus-visible { outline:2px solid #fff9e8; outline-offset:3px; }
+#result-details #arrival-count[hidden],#result-details #peak-state[hidden] { display:none !important; }
+.result-visual-note { font-size:.9em; line-height:1.35; }
+#result-stamp span { color:inherit; opacity:1; border-width:.12em; outline:2px solid #fff4dc; outline-offset:1px; -webkit-text-stroke:clamp(1px,.035em,3px) #fff4dc; paint-order:stroke fill; text-shadow:none; }
+@media(max-width:760px) { .game-shell .traffic-toolbar { gap:4px; } .force-toggle { font-size:12px; } .force-toggle input { width:15px; height:15px; } .game-shell .traffic-toolbar .speed-label { font-size:11px; } }

@@ -31,8 +31,10 @@ function sampleDesign() {
 
 test("collapse triggers only on real structural fracture, not on pass or deflection-only failure", () => {
   const design = sampleDesign();
-  assert.equal(COLLAPSE_TIMING.totalS, 3.75);
-  assert.equal(DEFORM_TIMING.totalS, 3.15);
+  assert.ok(Math.abs(COLLAPSE_TIMING.totalS - (0.35 + 1.55 + 1.85 / 3)) < 1e-9);
+  assert.ok(Math.abs(DEFORM_TIMING.totalS - (0.35 + 0.6 + 0.2 + 2 / 3)) < 1e-9);
+  assert.ok(Math.abs(COLLAPSE_TIMING.settleS - 1.85 / 3) < 1e-9);
+  assert.ok(Math.abs(DEFORM_TIMING.settleS - 2 / 3) < 1e-9);
   assert.equal(TRAFFIC_VEHICLE_SCALE, 0.68);
 
   const passed = { passed: true, analysisStatus: "completed", failureDetails: [] };

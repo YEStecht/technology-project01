@@ -13,7 +13,7 @@ export const DEFORM_TIMING = Object.freeze({
   riskS: 0.35,
   deformS: 0.6,
   bounceS: 0.2,
-  settleS: 2.0,
+  settleS: 2.0 / 3,
   get totalS() {
     return this.riskS + this.deformS + this.bounceS + this.settleS;
   },
@@ -22,7 +22,7 @@ export const DEFORM_TIMING = Object.freeze({
 export const COLLAPSE_TIMING = Object.freeze({
   riskS: 0.35,
   fallS: 1.55,
-  settleS: 1.85,
+  settleS: 1.85 / 3,
   get totalS() {
     return this.riskS + this.fallS + this.settleS;
   },

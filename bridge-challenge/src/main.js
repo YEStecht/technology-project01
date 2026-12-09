@@ -375,11 +375,12 @@ function render() {
   const finished = experiment?.phase === "finished";
   const phase=!experiment?"design":!finished?"test":experiment.inspect?"inspect":"result";
   $(".game-shell").dataset.phase=phase;
-  $("#analysis-result").hidden=!finished;
-  $("#result-title").textContent=experiment?.inspect?"실패 순간 · 원인 분석":analysisResult?.passed ? "설계 승인 / APPROVED":"승인 실패 / FAILED";
+  $("#analysis-result").hidden=!finished || !!experiment?.stamping;
+  $("#result-title").textContent=experiment?.inspect?"실패 순간 · 원인 분석":analysisResult?.passed ? "설계 결과":"설계 결과";
   $("#inspect-failure").hidden=!finished || !!analysisResult?.passed || !!experiment?.inspect;
   $("#analysis-note").hidden=!experiment?.inspect;
   $("#secret-card").hidden=!experiment?.first;
+  $("#result-learning").hidden=!experiment?.first;
   if(experiment?.first) $("#secret-card").innerHTML=learningCard(mission);
   const canRun = roadConnected && Object.values(inventory.counts).some(Boolean);
   $("#run-analysis").disabled = !canRun || (locked && !finished);
@@ -409,6 +410,7 @@ function render() {
   showScore(experiment?.record?.score, experiment?.first, mission, progress);
   if(experiment?.firstChapterCompletion) $("#next-mission").textContent="챕터 완료 · 편지 보기";
   renderAnalysis();
+  if (finished) renderResultOverview();
 }
 
 function invalidateAnalysis() {
@@ -593,7 +595,7 @@ $("#cancel-arch").onclick = () => { pointers.reset(); guide("시작점을 누르
 function beginDrag(pointer) {
   const point = worldPoint(pointer);
   if (!experiment && !canUse(tool)) return;
-  if (experiment && experiment.phase !== "finished") return;
+  if (experiment && (experiment.phase !== "finished" || experiment.stamping)) return;
   drag = { tool: experiment ? "inspect" : tool, from: pointer, previous: pointer };
   if (drag.tool === "pan" || drag.tool === "inspect") return;
   if (drag.tool === "rib") {
@@ -956,6 +958,8 @@ function leaveExperiment() {
   if (!experiment) return;
   cancelAnimationFrame(experiment.collapseHandle);
   cancelAnimationFrame(experiment.celebrateHandle);
+  cancelAnimationFrame(experiment.stampHandle);
+  $("#result-stamp").hidden = true;
   confettiLayer.replaceChildren();
   experiment.playback?.();
   pointers.reset();
@@ -984,10 +988,8 @@ $("#peak-state").onclick = () => {
 };
 $("#exit-test").onclick = leaveExperiment;
 $("#redesign").onclick=leaveExperiment;
-$("#forces").onclick=()=>{
-  showForces=!showForces;
-  $("#forces").setAttribute("aria-pressed",String(showForces));
-  $("#forces").textContent=showForces?"힘 보기 ✓":"힘 보기 끔";
+$("#forces").onchange=()=>{
+  showForces=$("#forces").checked;
   renderStructure();
 };
 $("#inspect-failure").onclick=()=>{
@@ -1050,6 +1052,63 @@ function spawnConfetti() {
   }
 }
 
+function renderResultOverview() {
+  const passed = !!analysisResult?.passed;
+  const score = experiment?.record?.score;
+  const total = $("#result-total"), metrics = $("#result-metrics"), cause = $("#result-cause");
+  total.hidden = !passed || !Number.isFinite(score?.total);
+  total.textContent = total.hidden ? "" : `${score.total}점 / 1000점`;
+  metrics.replaceChildren();
+  const scoreText = $("#mission-score").textContent;
+  const items = [["경제성",300],["강도",400],["안정성",300]].map(([label,max]) => {
+    const match = scoreText.match(new RegExp(label + "\\s*[:：]?\\s*(\\d+(?:\\.\\d+)?)\\s*/\\s*" + max));
+    return {label,max,value:match ? Number(match[1]) : null};
+  }).filter(item => item.value !== null);
+  metrics.hidden = !passed || !items.length;
+  if (passed) for (const item of items) {
+    const el = document.createElement("div");
+    const label = document.createElement("span"), value = document.createElement("strong");
+    label.textContent = item.label; value.textContent = `${item.value}/${item.max}`;
+    el.append(label,value); metrics.append(el);
+  }
+  cause.hidden = passed;
+  cause.textContent = passed ? "" : analysisResult?.failureReasons?.[0] ?? "설계 조건을 확인해 보세요.";
+  const ranked = [...items].sort((a,b) => b.value/b.max-a.value/a.max);
+  const good = ranked[0], weak = ranked.at(-1);
+  const hints = passed ? [] : selectFailureHints(analysisResult);
+  $("#result-good").textContent = passed
+    ? good ? `${good.label} ${good.value}/${good.max}점 · 안전하게 통과했어요.` : "모두 안전하게 도착했어요."
+    : "출발점과 도착점을 도로로 연결했어요.";
+  $("#result-improve").textContent = passed
+    ? weak && weak.value < weak.max ? ({경제성:"안전성을 유지하며 부재나 비용을 줄여 보세요.",강도:"힘이 집중되는 부재를 보강해 보세요.",안정성:"지지 구조와 처짐을 확인해 보세요."}[weak.label]) : items.length === 3 ? "모든 평가 항목이 만점이에요!" : "상세 분석에서 설계 결과를 확인할 수 있어요."
+    : hints[0]?.hint ?? "지지점과 통행 경로를 확인해 보세요.";
+}
+
+function presentResultStamp() {
+  const current = experiment;
+  const stamp = $("#result-stamp");
+  $("#result-details").open = false;
+  $("#result-learning").open = false;
+  if ($("#traffic-speed").value === "instant" || matchMedia("(prefers-reduced-motion: reduce)").matches) { render(); return; }
+  current.stamping = true;
+  stamp.dataset.state = analysisResult?.passed ? "success" : "failure";
+  stamp.firstElementChild.textContent = analysisResult?.passed ? "설계 승인" : "설계 보류";
+  stamp.hidden = false;
+  render();
+  sound("place");
+  let elapsed = 0, last;
+  function tick(now) {
+    if (experiment !== current) return;
+    if (current.paused) { last = undefined; current.stampHandle = requestAnimationFrame(tick); return; }
+    if (last !== undefined) elapsed += Math.min((now-last)/1000,.1);
+    last = now;
+    if (elapsed >= 1.05) {
+      stamp.hidden = true; current.stamping = false; render();
+    } else current.stampHandle = requestAnimationFrame(tick);
+  }
+  current.stampHandle = requestAnimationFrame(tick);
+}
+
 function finishExperiment(record, { playSound = true, playBreak = false } = {}) {
   const { frame } = record;
   experiment.phase = "finished";
@@ -1082,7 +1141,7 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
   if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
   else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
   session.flush().catch(() => {});
-  render();
+  presentResultStamp();
   if (playSound) {
     if (frame.result.passed) sound("approved");
     else {
@@ -1100,8 +1159,7 @@ $("#run-analysis").onclick = () => {
   hintVisibility.reset();
   analysisResult = null;
   showForces = true;
-  $("#forces").setAttribute("aria-pressed","true");
-  $("#forces").textContent="힘 보기 ✓";
+  $("#forces").checked=true;
   const parityKey = mission?.id ?? FREE;
   const attemptParity = missionParity.get(parityKey) ?? 0;
   missionParity.set(parityKey, attemptParity ^ 1);
@@ -1216,7 +1274,7 @@ $("#run-analysis").onclick = () => {
     const finishError = () => {
       experiment.phase = "finished";
       guide(error.failureReasons[0], true);
-      render();
+      presentResultStamp();
       hintVisibility.close();
       sound("fail");
     };
@@ -1305,7 +1363,7 @@ installControls({
   suspend() {
     pointers.reset();
     const playback = experiment?.playback;
-    if (!playback || experiment.phase === "finished") return false;
+    if (!playback || (experiment.phase === "finished" && !experiment.stamping)) return false;
     experiment.paused = true;
     const frame = experiment.record?.frame;
     if (frame) drawTraffic(experiment.collapseSnapshot?.traffic ?? frame.active, frame.result.memberForces, {
