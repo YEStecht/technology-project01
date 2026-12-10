@@ -69,13 +69,14 @@ export function createOffice(progress, enter, getState) {
   }
   function home() {
     const complete = progress.chapterComplete;
+    const free = progress.canEnter(FREE);
     const souvenir = (action, file, label) => button(action, `<img src="${asset(file)}" alt="${label}">`);
     scene("office", (complete ? souvenir("reward","rewards/rosette-01.png","첫 로제트 확인") +
       souvenir("letter","letters/letter-closed.png","시장의 축하 편지 열기") : "") +
       `<nav class="office-menu" aria-label="사무소 메뉴">${button("list",icon("list")+"건설 의뢰")}
       ${button("gallery",icon("book")+"작품집")}
       <button disabled>${icon("cup")}<span>명예의 전당<small>준비 중</small></span></button>
-      <button data-action="free" ${complete ? "" : "disabled"}>${icon("free")}<span>자유 설계${complete ? "" : "<small>"+icon("lock")+" 잠김</small>"}</span></button></nav>
+      <button data-action="free" ${free ? "" : "disabled"}>${icon("free")}<span>자유 설계${free ? "" : "<small>"+icon("lock")+" 잠김</small>"}</span></button></nav>
       <div class="desk-help">${button("tutorial","이용 안내")}</div>`,
       {list, gallery, tutorial:()=>{tutorialBack=home;tutorial();}, free:()=>startEditor(FREE), letter:()=>{letterBack=home;letter();}, reward:()=>reward()});
   }
@@ -171,10 +172,11 @@ export function createOffice(progress, enter, getState) {
       const number = String(m.order).padStart(2,"0");
       return `<button class="request-card ${done ? "complete" : open ? "available" : "locked"}" data-action="${m.id}" ${open ? "" : "disabled"}>
         <span class="card-art">${open ? `<img loading="lazy" src="${missionArtUrl(m.order)}" alt="">` : icon("lock")}<small>№ ${number}</small></span>
-        <strong>${m.title}</strong><span class="card-status">${done ? "✓ 승인 완료 · 재도전" : open ? "접수 가능 ▸" : "잠김"}</span></button>`;
+        <strong>${m.title}</strong><span class="card-status">${done ? (open ? "✓ 승인 완료 · 재도전" : "✓ 승인 완료 · 잠김") : open ? "접수 가능 ▸" : "잠김"}</span></button>`;
     }).join("");
     page("list", `<section class="desk-paper wide"><header class="board-head"><div><small>건설 의뢰 · 챕터 1</small><h1>${CHAPTER}</h1></div>
       <label>승인 <b>${approvedCount} / 8</b><progress max="8" value="${approvedCount}"></progress></label></header>
+      ${progress.chapterOpen ? "" : "<p>선생님이 이 챕터를 열면 의뢰에 참여할 수 있어요.</p>"}
       ${progress.storageError ? "<p>이 기기에 기록을 저장할 수 없어요.</p>" : ""}<div class="requests">${cards}</div>
       <footer>챕터 2 · 3 준비 중</footer></section>`, actions);
   }

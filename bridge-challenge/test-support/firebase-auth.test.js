@@ -1,49 +1,43 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {generateKeyPairSync} from "node:crypto";
+import {initializeApp as initializeAdmin,cert,deleteApp as deleteAdmin} from "firebase-admin/app";
+import {getAuth} from "firebase-admin/auth";
 import {initializeApp,deleteApp} from "firebase/app";
-import {initializeAuth,connectAuthEmulator,signInAnonymously,signOut,GoogleAuthProvider,signInWithCredential,linkWithCredential,inMemoryPersistence} from "firebase/auth";
-test("Google return, anonymous UID isolation, linking and conflicts in the Auth emulator",async t=>{
+import {
+  initializeAuth,connectAuthEmulator,signOut,GoogleAuthProvider,signInWithCredential,
+  signInWithCustomToken,inMemoryPersistence
+} from "firebase/auth";
+
+const projectId="demo-bridge-challenge";
+test("Auth Emulator restores a Google UID and issues student sessions with the verified UID and credential version",async t=>{
   const host=process.env.FIREBASE_AUTH_EMULATOR_HOST;
   assert.match(host??"",/^127\.0\.0\.1:\d+$/);
-  const app=initializeApp({projectId:"demo-bridge-challenge",apiKey:"test-only"});
+  const app=initializeApp({projectId,apiKey:"test-only"});
   t.after(()=>deleteApp(app));
   const auth=initializeAuth(app,{persistence:inMemoryPersistence});
   connectAuthEmulator(auth,"http://"+host,{disableWarnings:true});
-  const token={sub:"synthetic-fixture",email:"fixture@example.invalid",email_verified:true};
-  const credential=GoogleAuthProvider.credential(JSON.stringify(token));
-  const first=(await signInAnonymously(auth)).user.uid;
-  assert.equal((await linkWithCredential(auth.currentUser,credential)).user.uid,first);
+  const claims={sub:"synthetic-fixture",email:"fixture@example.invalid",email_verified:true};
+  const credential=GoogleAuthProvider.credential(JSON.stringify(claims));
+  const first=(await signInWithCredential(auth,credential)).user.uid;
   await signOut(auth);
   assert.equal((await signInWithCredential(auth,credential)).user.uid,first);
+  assert.equal((await auth.currentUser.getIdTokenResult()).signInProvider,"google.com");
   await signOut(auth);
-  const second=(await signInAnonymously(auth)).user.uid;
-  assert.notEqual(second,first);
-  await assert.rejects(linkWithCredential(auth.currentUser,credential),e=>e.code==="auth/credential-already-in-use" || e.code==="auth/email-already-in-use");
-  assert.equal(auth.currentUser.uid,second);
-});
 
-test("the pinned Auth SDK restores a class UID from encrypted persistence after session teardown",async t=>{
-  const {openVault}=await import("../src/account-vault.js");
-  const values={};
-  const storage=new Proxy(values,{get:(o,k)=>k==="setItem" ? (key,v)=>o[key]=v :
-    k==="getItem" ? key=>o[key]??null : k==="removeItem" ? key=>delete o[key] : o[k]});
-  const rawId=new Uint8Array([3,4]);
-  const first=crypto.getRandomValues(new Uint8Array(32));
-  const credentials={create:async()=>({rawId}),get:async()=>({rawId,getClientExtensionResults:()=>({prf:{results:{first}}})})};
-  Object.defineProperty(globalThis,"localStorage",{configurable:true,value:storage});
-  Object.defineProperty(navigator,"credentials",{configurable:true,value:credentials});
-  t.after(()=>{delete globalThis.localStorage;delete navigator.credentials;});
-  async function open(create) {
-    const app=initializeApp({projectId:"demo-bridge-challenge",apiKey:"test-only"},"class");
-    const auth=initializeAuth(app,{persistence:await openVault(create,false)});
-    connectAuthEmulator(auth,"http://"+process.env.FIREBASE_AUTH_EMULATOR_HOST,{disableWarnings:true});
-    await auth.authStateReady();return {app,auth};
+  const {privateKey}=generateKeyPairSync("rsa",{modulusLength:2048,privateKeyEncoding:{type:"pkcs8",format:"pem"},
+    publicKeyEncoding:{type:"spki",format:"pem"}});
+  const admin=initializeAdmin({credential:cert({projectId,clientEmail:"test@demo-bridge-challenge.iam.gserviceaccount.com",privateKey})});
+  t.after(()=>deleteAdmin(admin));
+  const adminAuth=getAuth(admin);
+  for (const version of [1,2]) {
+    const token=await adminAuth.createCustomToken("student-test",{bridgeStudentVersion:version});
+    const user=(await signInWithCustomToken(auth,token)).user;
+    const result=await user.getIdTokenResult(true);
+    assert.equal(user.uid,"student-test");
+    assert.equal(result.signInProvider,"custom");
+    assert.equal(result.claims.bridgeStudentVersion,version);
+    assert.equal((await adminAuth.verifyIdToken(result.token,true)).uid,user.uid);
+    await signOut(auth);
   }
-  const session=await open(true);
-  const uid=(await signInAnonymously(session.auth)).user.uid;
-  assert.ok(!JSON.stringify(values).includes(uid));
-  await deleteApp(session.app);
-  const restored=await open(false);
-  assert.equal(restored.auth.currentUser?.uid,uid);
-  await deleteApp(restored.app);
 });

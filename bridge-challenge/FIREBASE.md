@@ -1,35 +1,65 @@
-# 8-A 검증과 관리자 설정
+# 8-B 인증 및 수업 운영
 
-v18은 관리자의 준비 표시를 확인한 후 인증을 시작한다. 아래 권한 시험과 실기기 인증 확인이 끝나기 전에는 학생 수업을 시작하지 않는다.
+기존 Firebase Authentication과 기본 Firestore를 사용한다. Netlify Function이 PIN을 검증하고 학생 UID에 대한 Firebase Custom Token을 발급한다. Firestore는 UID별 저장 경로를 계속 사용한다.
 
-## 로컬 시험
+| 방식 | 배포 조건 | 운영상 고려 사항 |
+| --- | --- | --- |
+| Netlify Functions + Firebase Admin | Netlify 빌드에서 함수 번들 배포. Firebase 프로젝트에 권한을 부여한 서비스 계정과 서버 전용 비밀로 구성 | 기존 Firebase Spark와 Netlify 무료 제공량을 사용할 수 있다. 함수 호출과 Firestore 읽기·쓰기는 각 제공량에 포함된다. |
+| Cloud Functions for Firebase | 배포에 Firebase Blaze와 결제 설정 필요 | 별도 서비스 계정 키 파일 없이 런타임 서비스 계정을 사용할 수 있다. 무료 사용량 초과 시 청구될 수 있다. |
 
-Node 22 이상, Java 21, Firebase CLI를 준비하고 게임 디렉터리에서 다음을 실행한다. demo 프로젝트에는 운영 자격 증명이 필요 없다.
+8-B는 Netlify 방식을 사용한다. Netlify 계정별 제공량과 Google Cloud 조직의 키 발급 정책은 운영 관리자가 확인한다. 만료된 시도 카운터 문서는 다음 사용 시 갱신된다. Firestore TTL 자동 삭제를 사용하려면 별도 비용 조건을 확인한다.
+
+- [Netlify Functions](https://docs.netlify.com/build/functions/overview/)
+- [Firebase 요금제와 Cloud Functions](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
+- [Firebase Custom Token](https://firebase.google.com/docs/auth/admin/create-custom-tokens)
+- [Firestore 무료 사용량](https://firebase.google.com/docs/firestore/quotas)
+
+## 로컬 검증
+
+Node 22 이상, Java 21, Firebase CLI를 준비한다. demo 프로젝트 검증에는 운영 자격 증명이 필요 없다.
 
 ```sh
 npm ci
-firebase emulators:exec --only auth --project demo-bridge-challenge "node --test test-support/firebase-auth.test.js"
-firebase emulators:exec --only firestore --project demo-bridge-challenge "npm run test:rules"
 npm test
 node test-support/verify-missions.js
 npm run build
+firebase emulators:exec --only auth,firestore --project demo-bridge-challenge "npm run test:rules && node --test --test-isolation=none test-support/firebase-auth.test.js test-support/class-accounts.test.js"
 ```
 
-규칙 시험은 가상 학생 2명과 서로 다른 그룹의 교사 2명으로 코드 열거·비활성 코드·그룹 위조·타인 데이터 읽기와 쓰기·교사 권한 위조·과거 리비전 쓰기 차단을 확인한다. 실제 학생 계정이나 운영 학습 데이터로 시험하지 않는다.
+`npm test`에서 서버 테스트는 메모리 저장소를 사용한다. 같은 스위트가 `FIRESTORE_EMULATOR_HOST`가 설정되면 실제 Firestore 에뮬레이터 트랜잭션을 사용한다. 권한 테스트는 실제 운영 규칙을 읽어 실행한다.
 
-## 기존 프로젝트 설정
+## Firebase 및 Netlify 설정
 
-1. Firebase Console에서 프로젝트 ID `bridge-challenge`와 기본 Firestore 데이터베이스를 확인한다. 기존 규칙을 내보내고 다른 앱이 사용하는 경로가 있는지 확인한다. 여러 규칙의 허용 조건은 합쳐지므로 전역 허용 규칙을 함께 두지 않는다.
-2. Emulator 권한 시험을 통과한 후 권한 있는 관리자가 Firestore Database → Rules에서 `firestore.rules` 내용을 적용한다. 전용 프로젝트라면 CLI에서 `firebase deploy --only firestore:rules --project bridge-challenge`로도 적용할 수 있다. 이 단계에는 별도 복합 인덱스가 없다.
-3. 승인된 **실제 교사 본인**이 통제된 시험에서 Google 로그인을 한 뒤 Authentication → Users에서 해당 계정의 UID를 확인한다. Firestore Data 탭에서 문서 `teachers/<확인한 UID>`를 생성한다(예를 들어 `approved=true`). 권한 부여는 이 문서의 존재로 판정한다. 해제할 때는 문서를 삭제한다. 기존 학생 프로필을 교사로 승격할 경우 관리자가 기존 기록의 분류도 확인한다.
-4. 테스트 그룹 문서 `groups/<고유 그룹 ID>`에 문자열 `teacherUid`를 지정한다. `codes/<무작위 대문자·숫자 코드>`에 문자열 `groupId`와 불리언 `active=true`를 입력한다. 8~32자 중 16자 이상 난수를 권장한다. 기존 코드를 비활성화할 때는 `active=false`로 변경한다. 코드 교체 시 동일 그룹 ID를 유지한다. 다른 학급에는 새 그룹 ID와 새 코드를 만든다.
-5. 배포된 규칙을 확인한 관리자만 `config/access` 문서에 정수 `rulesVersion=1`을 기록한다. 이 문서는 인증 전에도 개별 읽기가 가능하므로 정수 버전만 넣는다. 이 값은 관리자의 준비 완료 표시다. 처음 등록하는 교사는 준비 표시 후 통제된 계정으로 로그인해 UID를 확인한다. 코드만으로 실제 보안 규칙 배포 여부를 증명할 수 없다.
-6. 통제된 시험 계정으로 Google 재로그인·기기 간 복원·Google 연결 충돌·두 사용자 전환·오프라인 변경·45분 잠금을 확인한다. Netlify 이전 시 Auth 승인 도메인에 최종 호스트를 추가한다. Firebase 공개 웹 설정은 브라우저에 포함되며 관리자 키는 필요 없다.
+스마트폰에서 Firebase Console, Google Cloud Console, Netlify 대시보드를 열고 메뉴가 잘리면 브라우저에서 데스크톱 사이트를 요청한다. 프로젝트 관리자와 Netlify 사이트 설정 권한이 필요하다.
 
-## 저장 및 공용 기기
+1. Firebase Console에서 `bridge-challenge` 프로젝트와 기본 Firestore의 기존 규칙을 확인하고 복사해 둔다. Google 로그인 제공업체는 유지한다. Firebase Authentication → Settings → Authorized domains에 확인된 Netlify 호스트를 추가한다. Custom Token은 별도 학생 이메일·비밀번호 제공업체 설정을 요구하지 않는다. 다른 화면이 익명 제공업체를 사용하는지 확인한 후 필요하면 관리자가 별도로 비활성화한다.
+2. Google Cloud Console에서 전용 서비스 계정에 **Cloud Datastore User** (`roles/datastore.user`)와 **Firebase Authentication Viewer** (`roles/firebaseauth.viewer`)를 부여한다. 서비스 계정 키는 조직 정책이 허용할 때 **IAM 및 관리자 → 서비스 계정 → 키**에서 발급한다. 정책상 키 발급이 차단되면 프로젝트 관리자에게 알린다.
+3. Netlify의 기존 사이트 빌드 설정에서 Base directory를 `bridge-challenge`로 확인한다. 해당 디렉터리의 `netlify.toml`이 빌드, `dist`, 함수 디렉터리를 지정한다. Sites 등 정적 호스팅만 제공하는 환경에서는 학생 API를 호스팅할 Netlify 배포가 필요하다. API는 앱과 같은 오리진의 `/.netlify/functions/bridge-auth`이다.
+4. Netlify **Project configuration → Environment variables**에서 신뢰하는 배포 컨텍스트에 `FIREBASE_SERVICE_ACCOUNT`로 서비스 계정 JSON 전체를, `BRIDGE_PIN_PEPPER`로 암호학적 난수 32바이트의 64자리 16진 문자열을 저장한다. 지원되는 경우 Functions 범위로 제한한다. `VITE_` 접두사 없이 저장하고 비밀값을 채팅, GitHub, 빌드 로그에 붙여 넣지 않는다. PIN 비밀을 교체하면 그 비밀로 해시한 PIN과 미사용 재설정 코드가 무효화되므로 교사가 새 재설정 코드를 발급해야 한다.
+5. Firebase Authentication → Users에서 실제 교사의 Google 로그인 UID를 확인하고 Firestore Data 탭에서 `teachers/<UID>` 문서를 생성한다. 권한 부여는 문서 존재로 확인하며 삭제로 해제한다. 브라우저가 제공하는 교사 플래그는 권한 부여에 쓰이지 않는다.
+6. 에뮬레이터 권한 검증 후 Firestore Database → Rules에서 `firestore.rules`를 적용하고 8-B 함수와 프런트엔드가 포함된 빌드를 확인한다. 에뮬레이터 검증과 빌드 확인이 끝나면 Firestore Data의 `config/access` 문서에 정수 `rulesVersion=2`를 기록한다. 이 준비 표시가 있는 동안에만 학생용 서버 토큰을 발급한다. 운영 환경에서는 통제된 시험 계정으로 권한과 기기 간 복원을 확인한 뒤 실제 수업코드를 배포한다. 8-B 프런트엔드는 전환 기간에 버전 1에서 Google 입장을 지원한다. 같은 Firebase 프로젝트를 쓰는 8-A 화면은 버전 2에서 입장을 막으므로 준비 표시 전환과 각 사이트의 프런트엔드 배포 시점을 함께 검토한다.
 
-- 프로필과 저장본은 Firebase UID로 분리한다. 학생 프로필의 그룹과 교사 체험 구분은 생성 후 클라이언트에서 변경할 수 없다. 교사용 조회는 관리 그룹에 한정한다. 8-C의 학생 통계에서는 교사 체험 기록을 제외해야 한다.
-- 미션 진행·해금 근거, 초안, 첫/최고/최근 승인 작품, 점수, 실험 통계와 설정은 버전이 있는 저장본에 보관한다. 중지한 실험은 집계하지 않는다. 클라이언트 결과는 학습용 기록이다.
-- 쓰기는 디바운스와 리비전 트랜잭션을 사용한다. 암호화 임시 저장은 브라우저·UID·탭별로 분리하며 복호화 키는 소유자만 읽는다. 충돌 시 최신 서버 기록을 유지한다. 계정 메뉴의 '내 설계 백업'으로 임시본을 포함한 사본을 내보낼 수 있다. 공용 기기에 내보낸 파일은 직접 회수한다.
-- 익명 학생의 코드와 닉네임으로 UID를 복원할 수 없다. 브라우저에는 WebAuthn PRF로 암호화한 인증 상태를 보관한다. 잠금 후 브라우저 메모리를 비우고 본인의 인증기로만 재개한다. 공용 기기는 학생 개인의 PRF 지원 외장 인증기가 필요하다. 개인 전용 기기에서만 기기 패스키를 선택한다. PRF 미지원 기기는 Google 로그인을 사용한다. 브라우저 데이터 삭제, 도메인 변경, 인증기 분실 전에 Google 계정을 연결한다.
-- v17의 소유자 정보 없는 로컬 기록은 원래 키에 보존한다. 빈 계정에서 본인 기록임을 확인해야 진행도 가져오기가 가능하다. v17에서 저장하지 않았던 과거 설계 원본은 복구할 수 없다.
+## 교사 연동 API
+
+모든 작업은 위 함수 경로의 JSON POST다. 교사 작업에는 Firebase Google 로그인의 ID 토큰을 `Authorization: Bearer <token>`으로 보낸다. 실패 응답은 HTTP 상태와 `error` 코드로 반환한다. 클래스 목록과 학생 목록은 호출한 교사의 소유권을 서버에서 확인한다.
+
+| action | 입력 | 응답 |
+| --- | --- | --- |
+| `createClass` | `name` | `class`에 고유 `id`, `code`, 개방 설정 |
+| `listClasses` | 추가 필드 없음 | `classes` |
+| `updateClass` | `classId`, 변경할 `name`, `active`, `chapters`, `freeDesign` | `class` |
+| `listStudents` | `classId` | `students` 배열의 `uid`, `nickname` |
+| `issuePinReset` | `classId`, `studentUid` | `resetCode`, `expiresAt` (Unix 밀리초) |
+| `copyLegacySave` | `classId`, `studentUid`, `legacyUid` | `copied` |
+
+`chapters`는 `chapter1`, `chapter2`, `chapter3`의 불리언 설정이다. 학생은 수업에서 개방한 챕터 안에서 기존 미션 순서와 해금 조건을 따른다. 자유 설계는 챕터 완료와 교사의 허용을 모두 요구한다. 챕터 2와 3은 설정을 저장하며 구현된 화면이 생기면 연결한다.
+
+PIN 초기화는 기존 PIN과 세션을 무효화하고 15분 동안 한 번 사용할 수 있는 코드를 발급한다. 재발급하면 직전 코드는 무효화된다. 발급한 교사는 대상 학생에게만 코드를 전달한다. 학생은 ‘다시 입장’의 ‘PIN 재설정’에서 코드와 새 PIN을 입력한다. PIN과 재설정 코드는 각각 계정당 15분에 6회, 하루에 20회 시도할 수 있다. 수업코드 추측을 포함한 전체 학생 인증에는 별도 네트워크 제한이 적용된다.
+
+교사 시연은 같은 Google UID의 `users/<uid>/saves/teacher-demo`에 보관한다. 학생 조회에는 서버가 등록한 해당 수업 학생만 들어간다. 일반 Google 사용자와 Google에 연결했던 기존 계정은 기존 `chapter1` 저장본을 계속 사용한다.
+
+## 기존 학생 기록 및 공용 PC
+
+- 신규 PIN 학생은 같은 수업코드·닉네임·PIN으로 다른 기기에서 자신의 Firebase UID와 서버 기록을 복원한다. 브라우저는 학생 인증 상태를 탭 메모리에만 둔다. 탭 종료, 페이지 새로고침, 로그아웃 또는 45분 비활동 잠금 이후 PIN으로 다시 입장한다. 같은 탭의 저장 실패분은 기존 UID별 암호화 백업에서 복구할 수 있다.
+- 이미 8-A에서 수집된 익명 서버 저장본은 원래 UID에 보존한다. 학생이 새 수업에서 등록한 뒤, 기존 그룹과 새 수업을 모두 소유한 교사가 두 UID가 같은 학생임을 별도로 확인해 `copyLegacySave`를 호출할 수 있다. 대상에게 서버 저장본이 생기기 전에 실행한다. 복사된 저장본은 새 PIN 계정에서 이어서 사용하며 원본과 기존 Google 데이터는 유지된다. 8-A의 브라우저에만 남은 미동기화 임시본은 이 API로 가져올 수 없다.
+- v17의 로컬 진행 기록은 기존 방식대로 빈 계정에서 본인 기록임을 확인한 뒤 가져올 수 있다. 공용 기기에 내려받은 설계 백업 파일은 직접 회수한다.

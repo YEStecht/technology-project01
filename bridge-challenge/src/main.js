@@ -46,7 +46,7 @@ const message = $("#design-message");
 const progress = createProgress({
   load:()=>session.state.progress,
   save:value=>{session.state.progress=value;session.changed();}
-});
+},session.access);
 let mission = MISSIONS.find(m => progress.canEnter(m.id) && !progress.approved(m.id))
   ?? MISSIONS.findLast(m => progress.canEnter(m.id));
 let history;
@@ -1424,3 +1424,9 @@ $("#back-office").onclick = () => {
 };
 
 document.addEventListener("session-lock",()=>{leaveExperiment();pointers.reset();});
+
+document.addEventListener("session-policy",()=>{
+  leaveExperiment();
+  pointers.reset();
+  office.home();
+});

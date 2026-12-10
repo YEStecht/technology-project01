@@ -246,3 +246,29 @@ test("old arch-site approvals keep free access and separate both new arch scores
     assert.deepEqual(p.best(m.id),fresh);assert.ok(p.canEnter(FREE));
   }
 });
+
+test("class chapter and free design restrictions retain approvals and the normal unlock order", () => {
+  const access = {chapterOpen:true,freeDesign:false};
+  const p = createProgress(memory(null),access);
+  assert.ok(p.canEnter(MISSIONS[0].id));
+  assert.ok(!p.canEnter(MISSIONS[1].id));
+  for (const m of MISSIONS) assert.ok(p.approve(score(m)));
+  assert.ok(p.chapterComplete && !p.canEnter(FREE));
+  access.freeDesign=true;
+  assert.ok(p.canEnter(FREE));
+  access.chapterOpen=false;
+  assert.ok(!p.canEnter(FREE) && MISSIONS.every(m=>p.approved(m.id) && !p.canEnter(m.id)));
+  access.chapterOpen=true;
+  assert.ok(p.canEnter(FREE));
+});
+
+test("a verified teacher can demonstrate all implemented missions and restore out-of-order work", () => {
+  const repo=memory(null), access={teacherDemo:true};
+  const p=createProgress(repo,access);
+  const last=MISSIONS.at(-1);
+  assert.ok(MISSIONS.every(m=>m.inDevelopment || p.canEnter(m.id)));
+  assert.ok(last.allowedTools.every(id=>toolState(id,p.toolOrder,last)==="available"));
+  assert.ok(p.approve(score(last)));
+  assert.ok(createProgress(repo,access).approved(last.id));
+  assert.ok(!createProgress(repo).canEnter(last.id));
+});

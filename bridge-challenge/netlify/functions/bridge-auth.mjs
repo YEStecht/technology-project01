@@ -1,0 +1,63 @@
+import { cert, initializeApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import { AccountError, createClassAccounts } from "../../server/class-accounts.js";
+
+const studentActions = new Set(["register", "login", "redeemPinReset"]);
+const teacherActions = new Set(["createClass", "listClasses", "updateClass", "listStudents", "issuePinReset", "copyLegacySave"]);
+const maxBody = 4096;
+let service;
+
+function accounts() {
+  if (!service) {
+    const account = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+    if (!/^[a-fA-F0-9]{64}$/.test(process.env.BRIDGE_PIN_PEPPER ?? "")) throw Error("Missing PIN secret");
+    const app = initializeApp({ credential: cert(account), projectId: account.project_id });
+    service = createClassAccounts({ db: getFirestore(app), auth: getAuth(app), pepper: process.env.BRIDGE_PIN_PEPPER });
+  }
+  return service;
+}
+
+function json(body, status = 200) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+}
+
+async function readInput(request) {
+  if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") ?? "")) {
+    throw new AccountError(415, "invalid-input");
+  }
+  if (Number(request.headers.get("content-length")) > maxBody) throw new AccountError(413, "invalid-input");
+  const reader = request.body?.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let length = 0, body = "";
+  if (reader) {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > maxBody) {
+        await reader.cancel();
+        throw new AccountError(413, "invalid-input");
+      }
+      try { body += decoder.decode(value, { stream: true }); }
+      catch { throw new AccountError(400, "invalid-input"); }
+    }
+  }
+  try { return JSON.parse(body + decoder.decode()); }
+  catch { throw new AccountError(400, "invalid-input"); }
+}
+
+export default async function handler(request, context) {
+  if (request.method !== "POST") return json({ error: "method-not-allowed" }, 405);
+  try {
+    const input = await readInput(request);
+    if (!input || typeof input !== "object" || Array.isArray(input)) throw new AccountError(400, "invalid-input");
+    if (studentActions.has(input.action)) return json(await accounts().student(input.action, input, context.ip));
+    if (teacherActions.has(input.action)) return json(await accounts().teacher(input.action, input, request.headers.get("authorization")));
+    return json({ error: "invalid-action" }, 400);
+  } catch (error) {
+    if (error instanceof AccountError) return json({ error: error.message }, error.status);
+    console.error("Bridge authentication service error", String(error?.code ?? error?.name ?? "unknown"));
+    return json({ error: "unavailable" }, 503);
+  }
+}

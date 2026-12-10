@@ -6,9 +6,9 @@ import "./account.css";
 import {openBackup} from "./save-backup.js";
 import {useSession} from "./session.js";
 import { initializeApp } from "firebase/app";
-import { initializeAuth, browserSessionPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
-  signInWithPopup, linkWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
-import { getFirestore, doc, getDocFromServer, setDoc, runTransaction } from "firebase/firestore";
+import { initializeAuth, browserSessionPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
+  signInWithPopup, signInWithCustomToken, signOut, onAuthStateChanged } from "firebase/auth";
+import { getFirestore, doc, getDocFromServer, setDoc, runTransaction, onSnapshot } from "firebase/firestore";
 import { createSave } from "./cloud-save.js";
 
 const config={apiKey:"AIzaSyDL77_U96Ib_3iZYplJOlg4dwVx4NWLAtI",authDomain:"bridge-challenge.firebaseapp.com",
@@ -17,36 +17,60 @@ const $=s=>document.querySelector(s);
 const dialog=$("#account"), status=$("#account-status");
 const provider=new GoogleAuthProvider();
 provider.setCustomParameters({prompt:"select_account"});
-let ready=false;
+let rulesVersion;
 let app, auth, db, save, backup, unlocking=false, active=false, leaving=false;
+const connections=new Map();
+const stopWatching=[];
 const locks=typeof BroadcastChannel==="function" ? new BroadcastChannel("bridge-challenge.lock") : null;
-if (locks) locks.onmessage=e=>{if(active && e.data===auth.currentUser?.uid) leave(true,false);};
+if (locks) locks.onmessage=e=>{if(active && e.data===auth.currentUser?.uid) leave("다른 탭에서 세션이 잠겼습니다.",false);};
 const activityKey="bridge-challenge.lastActive";
 const idle=45*60000;
 const tell=text=>{ $("#restore-server").hidden=!text.includes("다른 기기");status.textContent=text;$("#save-status").textContent=text;$("#account-tools").title=text;$("#account-tools").dataset.dirty=String(Boolean(save?.dirty()));};
 function gate() { if (!dialog.open) dialog.showModal(); }
 dialog.oncancel=e=>e.preventDefault();
 async function connect(mode) {
-  if (auth) return;
-  if (mode!=="google") throw Error("학생 PIN 인증 서버 연결이 필요합니다.");
-  const persistence=browserSessionPersistence;
-  app=initializeApp(config,mode==="google"?"google":"class");
-  auth=initializeAuth(app,{persistence,popupRedirectResolver:browserPopupRedirectResolver});
-  db=getFirestore(app);
+  if (!connections.has(mode)) {
+    const modeApp=initializeApp(config,mode);
+    const modeAuth=initializeAuth(modeApp,{
+      persistence:mode==="class"?inMemoryPersistence:browserSessionPersistence, popupRedirectResolver:browserPopupRedirectResolver
+    });
+    connections.set(mode,{app:modeApp,auth:modeAuth,db:getFirestore(modeApp)});
+  }
+  ({app,auth,db}=connections.get(mode));
   await auth.authStateReady();
 }
-async function enter(mode, restoring=false) {
-  if (!restoring && !ready) throw Error("관리자의 수업 준비 확인이 필요합니다.");
+
+async function enter(mode, {restoring=false, customToken}={}) {
   await connect(mode);
-  if (mode==="google" && !restoring) await signInWithPopup(auth,provider);
-  if (mode!=="google") throw Error("학생 PIN 인증 서버 연결이 필요합니다.");
+  if (!restoring) {
+    if (mode==="google") await signInWithPopup(auth,provider);
+    else await signInWithCustomToken(auth,customToken);
+  }
   const user=auth.currentUser;
   if (!user) throw Error("기존 인증 정보를 찾을 수 없습니다.");
   const read=(...parts)=>getDocFromServer(doc(db,...parts));
-  if ((await read("config","access")).data()?.rulesVersion!==1) throw Error("관리자가 보안 규칙을 확인한 뒤 입장할 수 있습니다.");
+  rulesVersion=(await read("config","access")).data()?.rulesVersion;
+  if (rulesVersion!==2 && (mode!=="google" || rulesVersion!==1)) {
+    throw Error("관리자가 보안 규칙을 확인한 뒤 입장할 수 있습니다.");
+  }
+  const access={teacherDemo:false,chapterOpen:true,freeDesign:true};
+  let classRef, studentRef, version;
+  if (mode==="class") {
+    version=(await user.getIdTokenResult()).claims.bridgeStudentVersion;
+    studentRef=doc(db,"bridgeStudentAccess",user.uid);
+    const student=(await getDocFromServer(studentRef)).data();
+    if (!student || student.version!==version) throw Error("PIN으로 다시 입장해 주세요.");
+    classRef=doc(db,"bridgeClassAccess",student.classId);
+    const policy=(await getDocFromServer(classRef)).data();
+    if (!policy?.active) throw Error("현재 입장할 수 없는 수업입니다.");
+    access.chapterOpen=policy.chapters.chapter1===true;
+    access.freeDesign=policy.freeDesign===true;
+  }
+  const teacher=mode==="google" && (await read("teachers",user.uid)).exists();
+  access.teacherDemo=teacher && rulesVersion===2;
   const profile=doc(db,"users",user.uid);
   let p=(await getDocFromServer(profile)).data();
-  if (!p) {
+  if (!p && mode==="google") {
     $("#account-choice").hidden=true;
     $("#account-class").hidden=true;
     $("#class-choice").hidden=true;
@@ -56,13 +80,19 @@ async function enter(mode, restoring=false) {
       $("#google-profile").onsubmit=e=>{e.preventDefault();const value=$("#nickname").value.trim();if(value) resolve(value);};
       $("#nickname").focus();
     });
-    p={nickname,joinCode:null,groupId:null,teacherTrial:(await read("teachers",user.uid)).exists()};
-    await setDoc(profile,p);
+    p={nickname,joinCode:null,groupId:null,teacherTrial:teacher};
+    try { await setDoc(profile,p); }
+    catch(error) {
+      p=(await getDocFromServer(profile)).data();
+      if (!p) throw error;
+    }
   }
-  const slot=doc(db,"users",user.uid,"saves","chapter1");
+  if (!p) throw Error("설계사 프로필을 찾을 수 없습니다.");
+  const saveSlot=access.teacherDemo?"teacher-demo":"chapter1";
+  const slot=doc(db,"users",user.uid,"saves",saveSlot);
   const snapshot=(await getDocFromServer(slot)).data();
   const state=snapshot ? JSON.parse(snapshot.json) : {schema:1,drafts:{},works:{},stats:{},settings:{}};
-  backup=await openBackup(db,user.uid);
+  backup=await openBackup(db,user.uid,saveSlot);
   const pending=await backup.recover();
   save=createSave(state,snapshot?.revision??0,(revision,json)=>runTransaction(db,async tx=>{
     if (auth.currentUser?.uid!==user.uid) throw Error("사용자가 변경되었습니다.");
@@ -71,10 +101,10 @@ async function enter(mode, restoring=false) {
     if ((previous.data()?.revision??0)!==revision) throw Error("다른 기기의 저장본이 있습니다. 이 화면의 변경을 확인하세요.");
     tx.set(slot,{revision:revision+1,json});
   }),tell,backup,pending);
-  if (pending) save.changed();
+  if (pending && access.chapterOpen) save.changed();
   const legacy=localStorage.getItem("bridge-challenge.chapter1.v1");
   const importButton=$("#import-progress");
-  importButton.hidden=!legacy || Boolean(state.progress) || Boolean(snapshot) || Boolean(pending) || !navigator.locks;
+  importButton.hidden=access.teacherDemo || !access.chapterOpen || !legacy || Boolean(state.progress) || Boolean(snapshot) || Boolean(pending) || !navigator.locks;
   importButton.onclick=async()=>{
     if (!confirm("이 브라우저의 v17 진행 기록이 본인 것인가요? 공용 기기에서 다른 학생의 기록을 가져오면 안 됩니다.")) return;
     try {
@@ -92,14 +122,34 @@ async function enter(mode, restoring=false) {
     } catch(e){tell(e.message);}
   };
   active=true;
-  sessionStorage.setItem("bridge-challenge.mode",app.name);
-  onAuthStateChanged(auth,next=>{if (active && next?.uid!==user.uid) location.reload();});
-  sessionStorage.setItem(activityKey,String(Date.now()));
+  if (mode==="google") sessionStorage.setItem("bridge-challenge.mode",mode);
+  else sessionStorage.removeItem("bridge-challenge.mode");
+  stopWatching.push(onAuthStateChanged(auth,next=>{if (active && next?.uid!==user.uid) leave();}));
+  if (classRef) {
+    const lock=()=>leave("수업 상태가 변경되었습니다. PIN으로 다시 입장해 주세요.");
+    stopWatching.push(onSnapshot(studentRef,{includeMetadataChanges:true},snapshot=>{
+      if (!snapshot.metadata.fromCache && snapshot.data()?.version!==version) lock();
+    },lock));
+    stopWatching.push(onSnapshot(classRef,{includeMetadataChanges:true},snapshot=>{
+      if (snapshot.metadata.fromCache || !active || leaving) return;
+      const policy=snapshot.data();
+      if (!policy?.active) return lock();
+      const chapterOpen=policy.chapters.chapter1===true, freeDesign=policy.freeDesign===true;
+      if (chapterOpen===access.chapterOpen && freeDesign===access.freeDesign) return;
+      Object.assign(access,{chapterOpen,freeDesign});
+      document.dispatchEvent(new Event("session-policy"));
+      if (chapterOpen && save.dirty()) save.flush().catch(()=>{});
+    },lock));
+  } else if (rulesVersion===2) {
+    stopWatching.push(onSnapshot(doc(db,"teachers",user.uid),{includeMetadataChanges:true},snapshot=>{
+      if (!snapshot.metadata.fromCache && snapshot.exists()!==teacher) leave("계정 권한이 변경되었습니다. 다시 로그인해 주세요.");
+    }));
+  }
+  if (!restoring) sessionStorage.setItem(activityKey,String(Date.now()));
   $("#account-name").textContent=p.nickname;
-  $("#link-google").hidden=!user.isAnonymous;
   $("#account-tools").hidden=false;
   dialog.close();
-  useSession(save);
+  useSession({...save,access});
   await import("./main.js");
   tell(save.dirty()?"저장 대기":"저장됨");
 }
@@ -107,34 +157,45 @@ for(const b of dialog.querySelectorAll("[data-login]")) b.onclick=async()=>{
   if (unlocking) return;
   unlocking=true;
   try {
-    if (auth && app.name!==(b.dataset.login==="google"?"google":"class")) {location.reload();return;}
-    await enter(b.dataset.login);
-  } catch(e){if (["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(e.code)) tell(""); else if(e.code==="auth/network-request-failed") tell("인터넷 연결을 확인해 주세요."); else tell("입장하지 못했습니다. 다시 시도해 주세요.");}
+    if (![1,2].includes(rulesVersion)) throw Error("관리자의 준비 확인이 필요합니다.");
+    await enter("google");
+  } catch(e){
+    if (["auth/popup-closed-by-user","auth/cancelled-popup-request"].includes(e.code)) tell("");
+    else if(e.code==="auth/network-request-failed") tell("인터넷 연결을 확인해 주세요.");
+    else tell("입장하지 못했습니다. 다시 시도해 주세요.");
+    if (!active) {
+      $("#google-profile").hidden=true;
+      $("#account-choice").hidden=false;
+    }
+  }
   finally {unlocking=false;}
 };
-$("#link-google").onclick=async()=>{
-  try {await linkWithPopup(auth.currentUser,provider);$("#link-google").hidden=true;tell("Google 계정 연결 완료");}
-  catch(e){tell("연결 실패 · 기존 기록을 보존했습니다. "+(e.code??""));}
-};
-async function leave(forced,broadcast=true) {
+
+async function leave(notice="",broadcast=true) {
   if (!active || leaving) return;
   leaving=true;
-  if (forced) { document.dispatchEvent(new Event("session-lock")); document.body.inert=true; document.body.style.visibility="hidden"; }
-  try { await Promise.race([save.flush(),new Promise((_,reject)=>setTimeout(()=>reject(Error("저장 시간 초과")),4000))]); }
-  catch(e){
-    if (!forced){leaving=false;tell(e.message);return;}
-    sessionStorage.setItem("bridge-challenge.notice","자동 잠금 전 서버 저장이 완료되지 않았습니다. 같은 탭에서 다시 로그인해 임시 저장본을 확인하세요.");
+  const uid=auth.currentUser?.uid;
+  document.dispatchEvent(new Event("session-lock"));
+  document.body.inert=true;
+  document.body.style.visibility="hidden";
+  try {
+    await Promise.race([save.flush(),new Promise((_,reject)=>setTimeout(()=>reject(Error("저장 시간 초과")),4000))]);
+  } catch {
+    notice += " 서버 저장이 완료되지 않았습니다. 같은 탭에서 다시 로그인해 임시 저장본을 확인하세요.";
   }
-  if (broadcast) locks?.postMessage(auth.currentUser?.uid);
+  if (notice) sessionStorage.setItem("bridge-challenge.notice",notice.trim());
+  if (broadcast && uid) locks?.postMessage(uid);
   active=false;
+  stopWatching.splice(0).forEach(stop=>stop());
   sessionStorage.removeItem(activityKey);
-  if (app.name==="google") await signOut(auth);
-  location.reload();
+  sessionStorage.removeItem("bridge-challenge.mode");
+  try { await signOut(auth); }
+  finally { location.reload(); }
 }
-$("#logout").onclick=()=>leave(false);
+$("#logout").onclick=()=>leave();
 function check() {
   const elapsed=Date.now()-Number(sessionStorage.getItem(activityKey));
-  if (active && elapsed>=idle) {leave(true);return false;}
+  if (active && elapsed>=idle) {leave("45분 동안 조작이 없어 세션이 잠겼습니다.");return false;}
   if (active && elapsed>=idle-60000) tell("1분 후 세션이 잠깁니다. 조작하면 연장됩니다.");
   return true;
 }
@@ -146,20 +207,29 @@ window.addEventListener("online",()=>save?.flush().catch(()=>{}));
 document.addEventListener("visibilitychange",()=>{if(active && check() && document.hidden) save.flush().catch(()=>{});});
 window.addEventListener("beforeunload",e=>{if(active && save.dirty()){e.preventDefault();e.returnValue="";}});
 $("#account-tools").onclick=()=>$("#account-options").showModal();
-let classRegister=false;
-function classMode(register) {
-  classRegister=register;
-  $("#account-class > p").textContent=register?"실명 대신 닉네임을 사용하세요.":"PIN을 잊었다면 선생님께 문의하세요.";
-  $("#class-heading").textContent=register?"처음 참여":"다시 입장";
+let classAction="login";
+function classMode(action) {
+  if (unlocking) return;
+  classAction=action;
+  const register=action==="register", reset=action==="redeemPinReset";
+  $("#account-class > p").hidden=reset;
+  $("#account-class > p").textContent=register?"실명 대신 닉네임을 사용하세요.":"PIN을 잊었다면 선생님께 재설정 코드를 받으세요.";
+  $("#class-heading").textContent=reset?"PIN 재설정":register?"처음 참여":"다시 입장";
   $("#class-choice").hidden=true;
   $("#account-class").hidden=false;
-  tell("학생 PIN 인증 연결 준비 중입니다.");
-  $("#pin-confirm-row").hidden=!register;
-  $("#class-pin-confirm").required=register;
+  $("#start-pin-reset").hidden=action!=="login";
+  $("#reset-code-row").hidden=!reset;
+  $("#class-reset-code").required=reset;
+  $("#class-reset-code").value="";
+  $("#pin-confirm-row").hidden=action==="login";
+  $("#class-pin-confirm").required=action!=="login";
   $("#class-pin").value=$("#class-pin-confirm").value="";
-  $("#class-submit").textContent=register?"설계사 등록":"사무소 입장";
+  $("#class-submit").textContent=reset?"새 PIN 저장 및 입장":register?"설계사 등록":"사무소 입장";
+  tell("");
+  $(reset?"#class-reset-code":"#join-code").focus();
 }
 function showClassChoice() {
+  if (unlocking) return;
   $("#class-form").reset();
   $("#account-choice").hidden=true;
   $("#account-class").hidden=true;
@@ -167,42 +237,110 @@ function showClassChoice() {
   tell("");
   $("#class-register").focus();
 }
-$("#choose-class").onclick=()=>{if(!unlocking)showClassChoice();};
-$("#class-login").onclick=()=>{classMode(false);$("#join-code").focus();};
-$("#class-register").onclick=()=>{classMode(true);$("#join-code").focus();};
-$("#class-back").onclick=showClassChoice;
+$("#choose-class").onclick=showClassChoice;
+$("#class-login").onclick=()=>classMode("login");
+$("#class-register").onclick=()=>classMode("register");
+$("#start-pin-reset").onclick=()=>classMode("redeemPinReset");
+$("#class-back").onclick=()=>{
+  if (classAction==="redeemPinReset") classMode("login");
+  else showClassChoice();
+};
 $("#class-choice-back").onclick=()=>{$("#class-choice").hidden=true;$("#account-choice").hidden=false;tell("");$("#choose-class").focus();};
-$("#class-form").onsubmit=e=>{e.preventDefault();if(classRegister && $("#class-pin").value!==$("#class-pin-confirm").value){tell("PIN 번호가 일치하지 않습니다.");return;}$("#class-pin").value=$("#class-pin-confirm").value="";tell("학생 PIN 인증 서버 연결 전에는 입장할 수 없습니다.");};
+const studentErrors={
+  "invalid-input":"수업코드와 숫자 6자리 PIN을 확인해 주세요.",
+  "invalid-nickname":"닉네임은 한글·영문 등 문자, 숫자, 공백, 밑줄, 붙임표로 1~20자를 입력해 주세요.",
+  "invalid-credentials":"수업코드, 닉네임, PIN 또는 수업 개방 여부를 확인해 주세요.",
+  "nickname-taken":"이 수업에서 이미 사용 중인 닉네임입니다.",
+  "pin-mismatch":"PIN 번호가 일치하지 않습니다.",
+  "invalid-reset":"재설정 코드가 만료되었거나 이미 사용되었습니다. 선생님께 새 코드를 받으세요.",
+  "rate-limit":"입장 시도가 너무 많습니다. 잠시 후 다시 시도하거나 선생님께 문의해 주세요."
+};
+$("#class-form").onsubmit=async e=>{
+  e.preventDefault();
+  if (unlocking) return;
+  if (rulesVersion!==2) {tell("학생 입장 준비 중입니다. 선생님께 문의해 주세요.");return;}
+  const pin=$("#class-pin").value, confirm=$("#class-pin-confirm").value;
+  if (classAction!=="login" && pin!==confirm) {tell(studentErrors["pin-mismatch"]);return;}
+  const input={action:classAction,code:$("#join-code").value,nickname:$("#class-nickname").value,pin};
+  if (classAction==="register") input.confirm=confirm;
+  if (classAction==="redeemPinReset") input.resetCode=$("#class-reset-code").value;
+  $("#class-pin").value=$("#class-pin-confirm").value="";
+  $("#class-reset-code").value="";
+  unlocking=true;
+  $("#class-submit").disabled=true;
+  tell("입장 확인 중");
+  try {
+    const response=await fetch("/.netlify/functions/bridge-auth",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input),cache:"no-store",
+      signal:AbortSignal.timeout(20000)
+    });
+    const result=await response.json();
+    if (!response.ok) {tell(studentErrors[result.error] ?? "학생 인증 서버 연결을 확인해 주세요.");return;}
+    await enter("class",{customToken:result.customToken});
+  } catch {
+    if (app?.name==="class" && !active) await signOut(auth).catch(()=>{});
+    tell("입장하지 못했습니다. 수업 상태와 인터넷 연결을 확인해 주세요.");
+  } finally {
+    unlocking=false;
+    $("#class-submit").disabled=false;
+  }
+};
 const readinessDB=getFirestore(initializeApp(config,"readiness"));
-$("#open-account").onclick=async()=>{
+async function prepareEntry(notice="") {
   gate();
-  ready=false;
-  const buttons=[...dialog.querySelectorAll("[data-login]")];
+  rulesVersion=undefined;
+  const buttons=[$("#choose-class"),...dialog.querySelectorAll("[data-login]")];
   buttons.forEach(button=>button.disabled=true);
-  tell("수업 서버 연결 확인 중");
+  tell(notice || "수업 서버 연결 확인 중");
   try {
     const marker=await getDocFromServer(doc(readinessDB,"config","access"));
-    if (marker.data()?.rulesVersion!==1) throw Error();
-    ready=true;
+    rulesVersion=marker.data()?.rulesVersion;
+    if (![1,2].includes(rulesVersion)) throw Error();
+    tell(notice);
     buttons.forEach(button=>button.disabled=false);
-    tell("");
-  } catch {tell("수업 입장 준비 중 · 보안 규칙과 네트워크 연결을 확인하세요.");}
-};
-async function restoreGoogle() {
-if (sessionStorage.getItem(activityKey) && sessionStorage.getItem("bridge-challenge.mode")==="google") {
-  await connect("google");
-  if (auth.currentUser && Date.now()-Number(sessionStorage.getItem(activityKey))<idle) {
-    gate();try {await enter("google",true);} catch(e){tell(e.message);}
-  } else {
-    if(auth.currentUser) await signOut(auth);
-    location.replace(location.pathname+location.search);
-    sessionStorage.removeItem(activityKey);
+  } catch {
+    // Permit navigating the class forms even while the readiness marker is unavailable.
+    $("#choose-class").disabled=false;
+    tell("수업 입장 준비 중 · 보안 규칙과 네트워크 연결을 확인하세요.");
   }
 }
+$("#open-account").onclick=()=>prepareEntry();
+
+async function restoreSession() {
+  const notice=sessionStorage.getItem("bridge-challenge.notice");
+  if (notice) sessionStorage.removeItem("bridge-challenge.notice");
+  if (sessionStorage.getItem("bridge-challenge.mode")!=="google") {
+    sessionStorage.removeItem(activityKey);
+    if (notice) await prepareEntry(notice);
+    return;
+  }
+
+  unlocking=true;
+  let message="세션이 잠겼습니다. 다시 로그인해 주세요.";
+  try {
+    await connect("google");
+    const last=Number(sessionStorage.getItem(activityKey));
+    if (auth.currentUser && last>0 && Date.now()-last<idle) {
+      gate();
+      await enter("google",{restoring:true});
+      return;
+    }
+    if (auth.currentUser) await signOut(auth);
+  } catch {
+    if (!active && auth?.currentUser) await signOut(auth).catch(()=>{});
+    message="인증 상태를 복원하지 못했습니다. 다시 로그인해 주세요.";
+  } finally {
+    unlocking=false;
+  }
+  if (!active) {
+    sessionStorage.removeItem(activityKey);
+    sessionStorage.removeItem("bridge-challenge.mode");
+    $("#google-profile").hidden=true;
+    $("#account-choice").hidden=false;
+    await prepareEntry(message);
+  }
 }
-restoreGoogle().catch(()=>{gate();tell("인증 상태 복원 실패");});
-const notice=sessionStorage.getItem("bridge-challenge.notice");
-if (notice) {gate();tell(notice);sessionStorage.removeItem("bridge-challenge.notice");}
+restoreSession();
 $("#export-save").onclick=async()=>{
   try {
     const json=JSON.stringify({current:save.state,pending:await backup.copies()});
@@ -213,7 +351,8 @@ $("#export-save").onclick=async()=>{
 };
 window.addEventListener("pageshow",e=>{if(e.persisted) location.reload();});
 $("#restore-server").onclick=async()=>{
-  if (!confirm("현재 탭의 변경을 암호화 백업에 보존하고 서버 저장본으로 다시 열까요?")) return;
+  const prompt="현재 탭의 변경을 암호화 백업에 보존하고 서버 저장본으로 다시 열까요?";
+  if (!confirm(app.name==="class"?prompt+" PIN으로 다시 입장해 주세요.":prompt)) return;
   leaving=true;active=false;
   document.dispatchEvent(new Event("session-lock"));
   await backup.keepCopyAndRestart();

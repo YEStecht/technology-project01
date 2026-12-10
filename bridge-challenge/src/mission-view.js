@@ -29,7 +29,7 @@ export function showChoices(progress, id) {
   const complete = MISSIONS.filter((m) => progress.approved(m.id)).length;
   $("#mission-progress").textContent =
     `챕터 1 · ${CHAPTER} · 승인 ${complete}/8` +
-    (progress.chapterComplete ? " · 챕터 완료 · 자유 설계 열림" : "") +
+    (progress.chapterComplete ? (progress.canEnter(FREE) ? " · 챕터 완료 · 자유 설계 열림" : " · 챕터 완료") : "") +
     (progress.storageError ? " · 이 기기에서 저장할 수 없어요." : "");
 }
 const originalLand = $("#landscape").innerHTML,

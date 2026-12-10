@@ -2,7 +2,7 @@
 import { doc,runTransaction } from "firebase/firestore";
 const encode=data=>Array.from(new Uint8Array(data),b=>b.toString(16).padStart(2,"0")).join("");
 const decode=data=>Uint8Array.from(data.match(/../g),b=>parseInt(b,16));
-export async function openBackup(db,uid) {
+export async function openBackup(db,uid,saveSlot="chapter1") {
   const ref=doc(db,"users",uid,"private","backupKey");
   const hex=await runTransaction(db, async tx=>{
     const current=await tx.get(ref);
@@ -12,7 +12,7 @@ export async function openBackup(db,uid) {
   });
   const key=await crypto.subtle.importKey("raw",decode(hex),"AES-GCM",false,["encrypt","decrypt"]);
   // Separate tabs have independent pending snapshots. Never discard a sibling tab's edits.
-  const prefix="bridge-challenge.pending."+uid+".";
+  const prefix=(saveSlot==="teacher-demo"?"bridge-challenge.demo.pending.":"bridge-challenge.pending.")+uid+".";
   const tab=sessionStorage.getItem(prefix) || crypto.randomUUID();
   sessionStorage.setItem(prefix,tab);
   const slot=prefix+tab;

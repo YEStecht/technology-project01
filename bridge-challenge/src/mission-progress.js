@@ -29,7 +29,7 @@ function validScore(s, m) {
   );
 }
 
-export function createProgress(repository) {
+export function createProgress(repository, access = {}) {
   const approved = new Set(),
     seenTools = new Set(),
     records = new Map();
@@ -53,7 +53,10 @@ export function createProgress(repository) {
         const scores = [saved.best?.[m.id], ...(Array.isArray(saved.records) ? saved.records : [])].filter(
           (s) => validScore(s, m)
         );
-        if (!scores.length && !savedApprovals.includes(m.id) && !approved.has(m.id)) break;
+        if (!scores.length && !savedApprovals.includes(m.id) && !approved.has(m.id)) {
+          if (access.teacherDemo) continue;
+          break;
+        }
         approved.add(m.id);
         scores.forEach((score) => keep(m, score));
       }
@@ -78,9 +81,10 @@ export function createProgress(repository) {
   restore();
 
   function unlocked(id) {
-    if (id === FREE) return chapterComplete();
+    if (access.chapterOpen === false) return false;
+    if (id === FREE) return access.freeDesign !== false && chapterComplete();
     const i = MISSIONS.findIndex((m) => m.id === id);
-    return i === 0 || (i > 0 && approved.has(MISSIONS[i - 1].id));
+    return i >= 0 && (access.teacherDemo || i === 0 || approved.has(MISSIONS[i - 1].id));
   }
   // Contiguous restored approvals are also the completion record for older saves.
   const chapterComplete = () => MISSIONS.every(m=>approved.has(m.id));
@@ -108,7 +112,7 @@ export function createProgress(repository) {
         (s) => s.version !== MISSIONS.find((m) => m.id === id)?.version
       ),
     get toolOrder() {
-      return Math.min(approved.size + 1, MISSIONS.length);
+      return access.teacherDemo ? MISSIONS.length : Math.min(approved.size + 1, MISSIONS.length);
     },
     seen: (id) => seenTools.has(id),
     acknowledge(ids) {
@@ -120,6 +124,7 @@ export function createProgress(repository) {
       return storageError;
     },
     get chapterComplete() { return chapterComplete(); },
+    get chapterOpen() { return access.chapterOpen !== false; },
     recordApproval,
     approve(score) { return recordApproval(score).firstApproval; },
   };

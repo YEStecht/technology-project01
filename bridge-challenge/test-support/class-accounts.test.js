@@ -1,0 +1,201 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {randomUUID} from "node:crypto";
+import {initializeApp,deleteApp} from "firebase-admin/app";
+import {getFirestore} from "firebase-admin/firestore";
+import {createClassAccounts} from "../server/class-accounts.js";
+import handler from "../netlify/functions/bridge-auth.mjs";
+
+// An in-memory implementation for the default test run. FIRESTORE_EMULATOR_HOST
+// switches to real Firestore transactions without using an external project.
+function memoryStore() {
+  let data=new Map(), queue=Promise.resolve();
+  const snapshot=(source,path)=>({id:path.split("/").at(-1),exists:source.has(path),data:()=>structuredClone(source.get(path))});
+  const evaluate=(source,ref)=>ref.path
+    ? snapshot(source,ref.path)
+    : {docs:[...source.keys()].filter(path=>path.split("/")[0]===ref.name && path.split("/").length===2)
+        .filter(path=>source.get(path)[ref.field]===ref.value).map(path=>snapshot(source,path))};
+  function runTransaction(callback) {
+    const run=queue.then(async()=>{
+      const next=new Map(data);
+      const result=await callback({
+        get:async ref=>evaluate(data,ref),
+        create(ref,value){assert.ok(!next.has(ref.path));next.set(ref.path,structuredClone(value));},
+        set(ref,value){next.set(ref.path,structuredClone(value));},
+        update(ref,value){assert.ok(next.has(ref.path));next.set(ref.path,{...next.get(ref.path),...value});},
+        delete(ref){next.delete(ref.path);}
+      });
+      data=next;
+      return result;
+    });
+    queue=run.catch(()=>{});
+    return run;
+  }
+  return {
+    runTransaction,
+    doc(path) {
+      const ref={path,get:async()=>snapshot(data,path),set:value=>runTransaction(tx=>tx.set(ref,value))};
+      return ref;
+    },
+    collection(name) {
+      return {where(field,operator,value){
+        assert.equal(operator,"==");
+        const ref={name,field,value,get:async()=>evaluate(data,ref)};
+        return ref;
+      }};
+    }
+  };
+}
+
+const isError=(status,code)=>error=>error.status===status && error.message===code;
+const signInError=isError(401,"invalid-credentials");
+const rateError=isError(429,"rate-limit");
+
+async function fixture(t) {
+  let db, clock=Date.now();
+  const suffix=randomUUID();
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    const app=initializeApp({projectId:"demo-bridge-challenge"},suffix);
+    db=getFirestore(app);
+    t.after(async()=>{await db.terminate();await deleteApp(app);});
+  } else db=memoryStore();
+  const teacher="t-"+suffix, other="o-"+suffix;
+  const auth={
+    createCustomToken:async (uid,claims)=>JSON.stringify({uid,...claims}),
+    verifyIdToken:async token=>{
+      const google=token!=="custom";
+      return {uid:token==="other"?other:teacher,firebase:{sign_in_provider:google?"google.com":"custom"}};
+    },
+    getUser:async()=>({providerData:[]})
+  };
+  await db.doc("config/access").set({rulesVersion:2});
+  await db.doc(`teachers/${teacher}`).set({});
+  await db.doc(`teachers/${other}`).set({});
+  const pepper="ab".repeat(32);
+  const service=createClassAccounts({db,auth,pepper,now:()=>clock});
+  const manage=(action,input={},who="teacher")=>service.teacher(action,input,"Bearer "+who);
+  const a=(await manage("createClass",{name:"1반"})).class;
+  const b=(await manage("createClass",{name:"2반"},"other")).class;
+  const network="2001:db8:"+suffix.slice(0,4)+":"+suffix.slice(4,8)+"::";
+  const values={code:a.code,nickname:"교량 A",pin:"001234",confirm:"001234"};
+  const student=(action,input={},ip=network+"1")=>service.student(action,{...values,...input},ip);
+  const register=async(input,ip)=>JSON.parse((await student("register",input,ip)).customToken);
+  return {db,teacher,other,a,b,network,manage,student,register,advance:ms=>{clock+=ms;}};
+}
+
+test("registration normalizes nicknames, protects the PIN and restores the same UID on a different network",async t=>{
+  const {db,a,b,student,register}=await fixture(t);
+  assert.match(a.code,/^[A-F0-9]{16}$/);
+  assert.notEqual(a.code,b.code);
+  await assert.rejects(student("register",{confirm:"001235"}),isError(400,"pin-mismatch"));
+  await db.doc("config/access").set({rulesVersion:1});
+  await assert.rejects(student("register"),isError(503,"unavailable"));
+  await db.doc("config/access").set({rulesVersion:2});
+  const result=await register({nickname:"교량 Ａ"});
+  const credentials=(await db.doc(`bridgeStudentSecrets/${result.uid}`).get()).data();
+  assert.match(credentials.pin.salt,/^[a-f0-9]{32}$/);
+  assert.match(credentials.pin.hash,/^[a-f0-9]{64}$/);
+  assert.ok(!JSON.stringify(credentials).includes("001234"));
+  const saved=(await db.doc(`users/${result.uid}`).get()).data();
+  assert.deepEqual(saved,{nickname:"교량 A",groupId:a.id,teacherTrial:false,accountType:"student"});
+  const second=await register({code:b.code,nickname:"교량 a"});
+  assert.notEqual(second.uid,result.uid);
+  await assert.rejects(student("login",{pin:"001235"}),signInError);
+  const login=await student("login",{nickname:" 교량   a "},"203.0.113.15");
+  assert.deepEqual(JSON.parse(login.customToken),result);
+});
+test("concurrent duplicates cannot overwrite a student account",async t=>{
+  const {register}=await fixture(t);
+  const results=await Promise.allSettled([register({nickname:"Alpha"}),register({nickname:"ａｌｐｈａ"})]);
+  assert.equal(results.filter(result=>result.status==="fulfilled").length,1);
+  assert.ok(isError(409,"nickname-taken")(results.find(result=>result.status==="rejected").reason));
+});
+test("per-student limits survive changing IPs and IP throttling includes unknown codes",async t=>{
+  const {register,student,advance,network}=await fixture(t);
+  await register();
+  for (let i=1;i<=6;i++) await assert.rejects(student("login",{pin:"111111"},`198.51.100.${i}`),signInError);
+  await assert.rejects(student("login",{},"198.51.100.7"),rateError);
+  advance(15*60_000);
+  assert.ok((await student("login",{},"198.51.100.7")).customToken);
+  for (let i=0;i<180;i++) await assert.rejects(student("login",{code:"0000000000000000"},network+"2"),signInError);
+  await assert.rejects(student("login",{code:"0000000000000000"},network+"3"),rateError);
+});
+test("class settings and roster are scoped to approved Google teachers and exclude demos",async t=>{
+  const {a,b,db,teacher,manage,register,student}=await fixture(t);
+  const {uid}=await register();
+  await db.doc(`users/${teacher}`).set({nickname:"교사",groupId:a.id,accountType:"student",teacherTrial:true});
+  await db.doc("users/legacy-google").set({nickname:"Google",groupId:a.id,teacherTrial:false});
+  await db.doc(`users/${uid}/saves/chapter1`).set({revision:7,json:"{}"});
+  assert.deepEqual((await manage("listClasses")).classes.map(room=>room.id),[a.id]);
+  assert.deepEqual((await manage("listClasses",{},"other")).classes.map(room=>room.id),[b.id]);
+  assert.deepEqual(await manage("listStudents",{classId:a.id}),{students:[{uid,nickname:"교량 A"}]});
+  await assert.rejects(manage("listStudents",{classId:a.id},"custom"),isError(403,"teacher-required"));
+  for(const action of ["listStudents","updateClass","issuePinReset","copyLegacySave"]) {
+    await assert.rejects(manage(action,{classId:a.id,studentUid:uid,legacyUid:"old"},"other"),isError(404,"class-not-found"));
+  }
+  await assert.rejects(manage("issuePinReset",{classId:b.id,studentUid:uid},"other"),isError(404,"student-not-found"));
+  const updated=(await manage("updateClass",{classId:a.id,name:"봄 학기",active:false,chapters:{chapter1:false,chapter2:true},freeDesign:false})).class;
+  assert.equal(updated.name,"봄 학기");
+  assert.deepEqual((await db.doc(`bridgeClassAccess/${a.id}`).get()).data(),
+    {active:false,chapters:{chapter1:false,chapter2:true,chapter3:false},freeDesign:false});
+  await assert.rejects(student("login"),signInError);
+  await assert.rejects(student("register",{nickname:"새 학생"}),signInError);
+  assert.equal((await db.doc(`users/${uid}/saves/chapter1`).get()).data().revision,7);
+  await manage("updateClass",{classId:a.id,active:true});
+  assert.equal(JSON.parse((await student("login")).customToken).uid,uid);
+});
+test("PIN reset invalidates the old PIN, expires, and only one competing redemption can succeed",async t=>{
+  const {a,db,manage,register,student,advance}=await fixture(t);
+  const enrolled=await register(), uid=enrolled.uid;
+  const saved={revision:2,json:'{"drafts":{"ch1-1":{}}}'};
+  await db.doc(`users/${uid}/saves/chapter1`).set(saved);
+  const reset=()=>manage("issuePinReset",{classId:a.id,studentUid:uid});
+  const old=await reset();
+  assert.match(old.resetCode,/^[A-F0-9]{24}$/);
+  assert.equal((await db.doc(`bridgeStudentAccess/${uid}`).get()).data().version,2);
+  assert.ok(!JSON.stringify((await db.doc(`bridgeStudentSecrets/${uid}`).get()).data()).includes(old.resetCode));
+  await assert.rejects(student("login"),signInError);
+  const redeem=resetCode=>student("redeemPinReset",{pin:"654321",resetCode});
+  advance(15*60_000);
+  await assert.rejects(redeem(old.resetCode),isError(401,"invalid-reset"));
+  const {resetCode}=await reset();
+  const results=await Promise.allSettled([redeem(resetCode),redeem(resetCode)]);
+  const success=results.filter(result=>result.status==="fulfilled");
+  assert.equal(success.length,1);
+  assert.deepEqual(JSON.parse(success[0].value.customToken),{uid,bridgeStudentVersion:4});
+  await assert.rejects(redeem(resetCode),isError(401,"invalid-reset"));
+  await assert.rejects(student("login"),signInError);
+  assert.equal(JSON.parse((await student("login",{pin:"654321"})).customToken).uid,uid);
+  assert.deepEqual((await db.doc(`users/${uid}/saves/chapter1`).get()).data(),saved);
+});
+test("a teacher can copy an owned 8-A server save once without overwriting an existing save",async t=>{
+  const {a,db,teacher,other,manage,register}=await fixture(t);
+  const {uid}=await register();
+  const legacyUid="old-"+uid, groupId="old-"+a.id;
+  const legacyProfile={nickname:"이전 학생",joinCode:"LESSON01",groupId,teacherTrial:false};
+  const source={revision:6,json:'{"progress":{"approved":["ch1-1"]}}'};
+  await db.doc(`users/${legacyUid}`).set(legacyProfile);
+  await db.doc(`users/${legacyUid}/saves/chapter1`).set(source);
+  const request={classId:a.id,studentUid:uid,legacyUid};
+  await db.doc(`groups/${groupId}`).set({teacherUid:other});
+  await assert.rejects(manage("copyLegacySave",request),isError(404,"legacy-save-not-found"));
+  await db.doc(`groups/${groupId}`).set({teacherUid:teacher});
+  await db.doc(`users/${uid}/saves/chapter1`).set({revision:2,json:"{}"});
+  await assert.rejects(manage("copyLegacySave",request),isError(409,"save-already-exists"));
+  const {uid:emptyUid}=await register({nickname:"새 별명"});
+  const empty={...request,studentUid:emptyUid};
+  assert.deepEqual(await manage("copyLegacySave",empty),{copied:true});
+  assert.deepEqual(await manage("copyLegacySave",empty),{copied:true});
+  assert.deepEqual((await db.doc(`users/${emptyUid}/saves/chapter1`).get()).data(),{revision:1,json:source.json});
+  assert.deepEqual((await db.doc(`users/${legacyUid}/saves/chapter1`).get()).data(),source);
+});
+test("the Netlify handler rejects malformed requests and prevents response caching",async()=>{
+  const url="https://test.invalid/.netlify/functions/bridge-auth";
+  assert.equal((await handler(new Request(url),{})).status,405);
+  const post=body=>handler(new Request(url,{method:"POST",headers:{"Content-Type":"application/json"},body}),{});
+  assert.equal((await post("[" )).status,400);
+  assert.equal((await post('{"action":"unknown"}')).status,400);
+  const oversized=await post(" ".repeat(4100));
+  assert.equal(oversized.status,413);
+  assert.equal(oversized.headers.get("cache-control"),"no-store");
+});
