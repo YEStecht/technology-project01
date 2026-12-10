@@ -67,7 +67,9 @@ async function enter(mode, {restoring=false, customToken}={}) {
     access.freeDesign=policy.freeDesign===true;
   }
   const teacher=mode==="google" && (await read("teachers",user.uid)).exists();
-  access.teacherDemo=teacher && rulesVersion===2;
+  const teacherTools=teacher && rulesVersion===2;
+  const playModeKey="bridge-challenge.teacher-play."+user.uid;
+  access.teacherDemo=teacherTools && sessionStorage.getItem(playModeKey)!=="personal";
   const profile=doc(db,"users",user.uid);
   let p=(await getDocFromServer(profile)).data();
   if (!p && mode==="google") {
@@ -148,6 +150,57 @@ async function enter(mode, {restoring=false, customToken}={}) {
   if (!restoring) sessionStorage.setItem(activityKey,String(Date.now()));
   $("#account-name").textContent=p.nickname;
   $("#account-tools").hidden=false;
+  const dashboardButton=$("#teacher-dashboard-open"), playButton=$("#teacher-play-switch");
+  const rotationTools=$("#rotation-teacher-tools");
+  dashboardButton.hidden=playButton.hidden=rotationTools.hidden=!teacherTools;
+  rotationTools.onclick=teacherTools?()=>$("#account-options").showModal():null;
+  if (teacherTools) {
+    const isActive=()=>active && !leaving && auth.currentUser?.uid===user.uid;
+    dashboardButton.onclick=async()=>{
+      if (!isActive() || dashboardButton.disabled) return;
+      dashboardButton.disabled=true;
+      try {
+        const {openTeacherDashboard}=await import("./teacher-dashboard.js");
+        openTeacherDashboard({
+          isActive,
+          request:async(action,fields={})=>{
+            if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
+            const token=await user.getIdToken();
+            if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
+            const response=await fetch("/.netlify/functions/bridge-auth",{
+              method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
+              body:JSON.stringify({action,...fields}),cache:"no-store",signal:AbortSignal.timeout(20000)
+            });
+            if (!response.ok) throw Object.assign(Error("요청이 실패했습니다."),{status:response.status});
+            return response.json();
+          },
+          readSave:async uid=>{
+            if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
+            const snapshot=await read("users",uid,"saves","chapter1");
+            if (!snapshot.exists()) return null;
+            const state=JSON.parse(snapshot.data().json);
+            if (!state || typeof state!=="object" || Array.isArray(state)) throw Error("학생 저장 형식을 확인할 수 없습니다.");
+            return state;
+          }
+        });
+      } catch {
+        if (isActive()) tell("교사 대시보드를 열지 못했습니다. 다시 시도해 주세요.");
+      } finally {dashboardButton.disabled=false;}
+    };
+    playButton.textContent=access.teacherDemo?"개인 플레이로 전환":"교사 시연으로 전환";
+    playButton.onclick=async()=>{
+      if (!isActive() || playButton.disabled) return;
+      playButton.disabled=true;
+      try {
+        await save.flush();
+        if (!isActive()) return;
+        sessionStorage.setItem(playModeKey,access.teacherDemo?"personal":"demo");
+        location.reload();
+      } catch {
+        tell("저장에 실패했습니다. 잠시 후 다시 전환해 주세요.");
+      } finally {playButton.disabled=false;}
+    };
+  }
   dialog.close();
   useSession({...save,access});
   await import("./main.js");

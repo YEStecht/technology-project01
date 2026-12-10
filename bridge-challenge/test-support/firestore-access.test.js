@@ -1,4 +1,5 @@
 // Run through firebase emulators:exec --only firestore --project demo-bridge-challenge.
+import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {before,after,test} from "node:test";
 import {initializeTestEnvironment,assertSucceeds,assertFails} from "@firebase/rules-unit-testing";

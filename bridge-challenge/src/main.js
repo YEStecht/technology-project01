@@ -1,3 +1,4 @@
+import { recordFailureDetails } from "./failure-statistics.js";
 import {session} from "./session.js";
 import { missionArtUrl } from "./mission-art.js";
 import { drawConnectedArch, editConnectedDesign, connectionNames } from "./arch-connections.js";
@@ -1127,7 +1128,8 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
     if (stats.lastAttempt !== experiment.attemptId) {
       stats.lastAttempt = experiment.attemptId;
       stats[record.score ? "success" : "failure"]++;
-      stats.lastFailure = frame.result.failureDetails?.map(detail => detail.code) ?? [];
+      if (record.score) stats.lastFailure = frame.result.failureDetails?.map(detail => detail.code) ?? [];
+      else recordFailureDetails(stats,frame.result.failureDetails);
       if (record.score) {
         stats.scoreHistory = [...(stats.scoreHistory ?? []), record.score.total].slice(-100);
         const work = { design, score: record.score };
@@ -1287,7 +1289,7 @@ $("#run-analysis").onclick = () => {
         if (stats.lastAttempt !== experiment.attemptId) {
           stats.lastAttempt = experiment.attemptId;
           stats.failure++;
-          stats.lastFailure = error.failureDetails?.map(detail=>detail.code) ?? [];
+          recordFailureDetails(stats,error.failureDetails);
           session.changed();
           session.flush().catch(()=>{});
         }

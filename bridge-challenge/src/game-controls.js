@@ -49,6 +49,8 @@ export function installControls({suspend, resume,settings,changed}) {
   const gate=document.querySelector("#rotation-gate");
   const portrait=matchMedia("(orientation:portrait) and (pointer:coarse), (orientation:portrait) and (max-width:600px)");
   const title=gate.querySelector("h2"), help=gate.querySelector("p"), next=gate.querySelector("button");
+  const teacherOverlay=()=>!document.querySelector("#rotation-teacher-tools").hidden &&
+    document.querySelector("#account-options[open], #teacher-dashboard[open]");
   let interrupted=false;
   function sync() {
     if (portrait.matches) {
@@ -56,7 +58,7 @@ export function installControls({suspend, resume,settings,changed}) {
       title.textContent="기기를 가로로 돌려 주세요";
       help.hidden=false;
       next.hidden=true;
-      if (!gate.open) gate.showModal();
+      if (!gate.open && !teacherOverlay()) gate.showModal();
     } else if (interrupted) {
       title.textContent="통행 실험이 일시 정지됐어요";
       help.hidden=true;
@@ -72,6 +74,9 @@ export function installControls({suspend, resume,settings,changed}) {
     resume();
   };
   portrait.addEventListener("change", sync);
+  document.querySelector("#account-options").addEventListener("close",()=>{
+    if (!document.querySelector("#rotation-teacher-tools").hidden) sync();
+  });
   sync();
 }
 
