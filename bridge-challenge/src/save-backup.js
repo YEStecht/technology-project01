@@ -11,6 +11,10 @@ export async function openBackup(db,uid,saveSlot="chapter1") {
     tx.set(ref,{key});return key;
   });
   const key=await crypto.subtle.importKey("raw",decode(hex),"AES-GCM",false,["encrypt","decrypt"]);
+  return createTabBackup(key,uid,saveSlot,localStorage,sessionStorage);
+}
+
+export function createTabBackup(key,uid,saveSlot,localStorage,sessionStorage) {
   // Separate tabs have independent pending snapshots. Never discard a sibling tab's edits.
   const prefix=(saveSlot==="teacher-demo"?"bridge-challenge.demo.pending.":"bridge-challenge.pending.")+uid+".";
   const tab=sessionStorage.getItem(prefix) || crypto.randomUUID();
@@ -23,7 +27,7 @@ export async function openBackup(db,uid,saveSlot="chapter1") {
   }
   return {
     async keepCopyAndRestart(){await pending;sessionStorage.removeItem(prefix);},
-    async recover(){return localStorage.getItem(slot) ? read(slot) : null;},
+    async recover(){await pending;return localStorage.getItem(slot) ? read(slot) : null;},
     async copies(){return Promise.all(Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(read));},
     store(revision,json) {
       pending=pending.catch(()=>{}).then(async()=>{
@@ -34,6 +38,10 @@ export async function openBackup(db,uid,saveSlot="chapter1") {
       });
       return pending;
     },
-    async clear(){await pending;localStorage.removeItem(slot);}
+    clear() {
+      // Serialize Undo with encryption and any subsequent Redo in this tab.
+      pending=pending.catch(()=>{}).then(()=>localStorage.removeItem(slot));
+      return pending;
+    }
   };
 }
