@@ -63,3 +63,32 @@ PIN 초기화는 기존 PIN과 세션을 무효화하고 15분 동안 한 번 �
 - 신규 PIN 학생은 같은 수업코드·닉네임·PIN으로 다른 기기에서 자신의 Firebase UID와 서버 기록을 복원한다. 브라우저는 학생 인증 상태를 탭 메모리에만 둔다. 탭 종료, 페이지 새로고침, 로그아웃 또는 45분 비활동 잠금 이후 PIN으로 다시 입장한다. 같은 탭의 저장 실패분은 기존 UID별 암호화 백업에서 복구할 수 있다.
 - 이미 8-A에서 수집된 익명 서버 저장본은 원래 UID에 보존한다. 학생이 새 수업에서 등록한 뒤, 기존 그룹과 새 수업을 모두 소유한 교사가 두 UID가 같은 학생임을 별도로 확인해 `copyLegacySave`를 호출할 수 있다. 대상에게 서버 저장본이 생기기 전에 실행한다. 복사된 저장본은 새 PIN 계정에서 이어서 사용하며 원본과 기존 Google 데이터는 유지된다. 8-A의 브라우저에만 남은 미동기화 임시본은 이 API로 가져올 수 없다.
 - v17의 로컬 진행 기록은 기존 방식대로 빈 계정에서 본인 기록임을 확인한 뒤 가져올 수 있다. 공용 기기에 내려받은 설계 백업 파일은 직접 회수한다.
+
+## 누적 수정본의 로컬 검증
+
+`npm run dev`와 `npm run preview`는 프런트엔드만 실행한다. 수업 입장, 교사 목록과 순위는 같은 출처의 `POST /.netlify/functions/bridge-auth`를 사용한다. 실제 수업 프로젝트로 요청을 보내지 말고 에뮬레이터 또는 분리된 시험 환경을 사용한다. 브라우저의 기본 Firebase 설정은 기존 프로젝트를 가리키므로 에뮬레이터를 실행하는 것만으로 브라우저 연결이 바뀌지 않는다.
+
+| 증상 | 확인 사항 |
+|---|---|
+| 경로에 대한 404·405 또는 HTML 응답 | Vite 단독 실행 여부, Netlify의 Base directory와 Functions 경로 확인 |
+| 503과 `service-not-configured` | 함수 전용 서비스 계정 JSON과 PIN 비밀 설정 확인. 값은 로그나 브라우저에 출력하지 않는다. |
+| 503과 `unavailable` | Firebase 접근 권한, 연결, `config/access` 준비 상태 확인 |
+| 401·403 | 토큰 만료, Google 교사 권한, 학급 및 챕터 개방 여부, PIN 버전 확인. 교사·관리자는 순위 대상에서 제외한다. |
+| 404와 `class-not-found` | 현재 교사가 소유한 수업인지 확인 |
+| 429 | 호출 제한이 해제된 후 재시도 |
+
+- 학생 등록·입장·재설정에는 1~99의 출석번호 문자열도 필요하다. 번호 없는 기존 학생은 PIN 또는 재설정 코드 검증 후 처음 입력한 미사용 번호를 연결한다. 수업별 중복 번호는 허용하지 않는다.
+- 새 수업은 `TEST`로 생성한다. 기존 수업의 학년도를 일괄 변경하지 않는다. 순위 API는 `TEST`만 받는다. 학생 계정은 해당 수업에 `schoolYear: "TEST"`가 있어야 한다. 개인 Google 계정은 교사·관리자·시연 계정을 제외한다. 관리자 판별에는 `admins/{uid}` 문서 또는 ID 토큰의 `admin`·`role` 클레임을 확인한다. 실제 운영 권한 체계와 일치하는지 검토한다.
+- 공식 제출은 기본 비활성이다. 개인 학습 승인은 공식 순위 등록과 별개다. 다른 사람의 작품은 서버 검증을 통과한 같은 미션의 기록과 소유자 공개 동의가 모두 필요하다. 최고점 갱신 시 기존 동의는 해제된다. 미션별 500건 초과 시 순위를 잘라 표시하지 않고 오류를 반환한다.
+- 개발 전용 `?rankingDemo=1`은 순위 화면에만 예시 데이터를 표시한다. 로그인이나 저장을 모의 처리하지 않는다.
+
+Node 24, Firebase CLI와 호환 JDK가 준비된 환경에서 다음 명령을 게임 디렉터리에서 실행한다. 테스트 프로젝트는 `demo-bridge-challenge`로 고정한다.
+
+```sh
+npm ci
+npm test
+node test-support/verify-missions.js
+npm run build
+firebase emulators:exec --only auth --project demo-bridge-challenge "node --test test-support/firebase-auth.test.js"
+firebase emulators:exec --only firestore --project demo-bridge-challenge "npm run test:rules && node --test test-support/class-accounts.test.js"
+```

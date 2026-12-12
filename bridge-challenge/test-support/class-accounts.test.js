@@ -77,7 +77,7 @@ async function fixture(t) {
   const a=(await manage("createClass",{name:"1반"})).class;
   const b=(await manage("createClass",{name:"2반"},"other")).class;
   const network="2001:db8:"+suffix.slice(0,4)+":"+suffix.slice(4,8)+"::";
-  const values={code:a.code,nickname:"교량 A",pin:"001234",confirm:"001234"};
+  const values={code:a.code,nickname:"교량 A",attendanceNumber:"1",pin:"001234",confirm:"001234"};
   const student=(action,input={},ip=network+"1")=>service.student(action,{...values,...input},ip);
   const register=async(input,ip)=>JSON.parse((await student("register",input,ip)).customToken);
   return {db,teacher,other,a,b,network,manage,student,register,advance:ms=>{clock+=ms;}};
@@ -97,7 +97,7 @@ test("registration normalizes nicknames, protects the PIN and restores the same 
   assert.match(credentials.pin.hash,/^[a-f0-9]{64}$/);
   assert.ok(!JSON.stringify(credentials).includes("001234"));
   const saved=(await db.doc(`users/${result.uid}`).get()).data();
-  assert.deepEqual(saved,{nickname:"교량 A",groupId:a.id,teacherTrial:false,accountType:"student"});
+  assert.deepEqual(saved,{nickname:"교량 A",groupId:a.id,teacherTrial:false,accountType:"student",attendanceNumber:1,schoolYear:"TEST"});
   const second=await register({code:b.code,nickname:"교량 a"});
   assert.notEqual(second.uid,result.uid);
   await assert.rejects(student("login",{pin:"001235"}),signInError);
@@ -128,7 +128,7 @@ test("class settings and roster are scoped to approved Google teachers and exclu
   await db.doc(`users/${uid}/saves/chapter1`).set({revision:7,json:"{}"});
   assert.deepEqual((await manage("listClasses")).classes.map(room=>room.id),[a.id]);
   assert.deepEqual((await manage("listClasses",{},"other")).classes.map(room=>room.id),[b.id]);
-  assert.deepEqual(await manage("listStudents",{classId:a.id}),{students:[{uid,nickname:"교량 A"}]});
+  assert.deepEqual(await manage("listStudents",{classId:a.id}),{students:[{uid,nickname:"교량 A",attendanceNumber:1}]});
   await assert.rejects(manage("listStudents",{classId:a.id},"custom"),isError(403,"teacher-required"));
   for(const action of ["listStudents","updateClass","issuePinReset","copyLegacySave"]) {
     await assert.rejects(manage(action,{classId:a.id,studentUid:uid,legacyUid:"old"},"other"),isError(404,"class-not-found"));
@@ -182,7 +182,7 @@ test("a teacher can copy an owned 8-A server save once without overwriting an ex
   await db.doc(`groups/${groupId}`).set({teacherUid:teacher});
   await db.doc(`users/${uid}/saves/chapter1`).set({revision:2,json:"{}"});
   await assert.rejects(manage("copyLegacySave",request),isError(409,"save-already-exists"));
-  const {uid:emptyUid}=await register({nickname:"새 별명"});
+  const {uid:emptyUid}=await register({nickname:"새 별명",attendanceNumber:"2"});
   const empty={...request,studentUid:emptyUid};
   assert.deepEqual(await manage("copyLegacySave",empty),{copied:true});
   assert.deepEqual(await manage("copyLegacySave",empty),{copied:true});
@@ -198,4 +198,46 @@ test("the Netlify handler rejects malformed requests and prevents response cachi
   const oversized=await post(" ".repeat(4100));
   assert.equal(oversized.status,413);
   assert.equal(oversized.headers.get("cache-control"),"no-store");
+});
+
+test("attendance numbers are unique within a class and required for login",async t=>{
+ const {register,student,b}=await fixture(t);
+ await register();
+ await assert.rejects(register({nickname:"Other"}),isError(409,"attendance-taken"));
+ await assert.rejects(student("login",{attendanceNumber:"2"}),signInError);
+ await assert.rejects(register({attendanceNumber:"0"}),isError(400,"invalid-attendance-number"));
+ await register({code:b.code,nickname:"Other"});
+});
+
+test("a student access document prevents mixed-role teacher access",async t=>{
+  const {db,teacher,manage,a}=await fixture(t);
+  await db.doc(`bridgeStudentAccess/${teacher}`).set({classId:a.id,version:1});
+  await assert.rejects(manage("listClasses"),isError(403,"teacher-required"));
+  await assert.rejects(manage("listStudents",{classId:a.id}),isError(403,"teacher-required"));
+});
+
+test("simultaneous attendance claims have one owner and inherit the class year",async t=>{
+  const {db,a,register}=await fixture(t);
+  await db.doc(`bridgeClasses/${a.id}`).set({...a,schoolYear:2026});
+  const results=await Promise.allSettled(["A","B"].map(nickname=>register({nickname})));
+  assert.equal(results.filter(r=>r.status==="fulfilled").length,1);
+  assert.equal(results.find(r=>r.status==="rejected").reason.message,"attendance-taken");
+  const {uid}=results.find(r=>r.status==="fulfilled").value;
+  assert.equal((await db.doc(`users/${uid}`).get()).data().schoolYear,2026);
+});
+
+test("handler rejects non-JSON, over-limit and malformed requests without credentials",async()=>{
+  const post=(body,type="application/json")=>handler(new Request("https://test.invalid/",{
+    method:"POST",headers:{"Content-Type":type},body}),{});
+  assert.equal((await post("{}","text/plain")).status,415);
+  assert.equal((await post(new Uint8Array([0xff]))).status,400);
+  assert.equal((await post(JSON.stringify({action:"listClasses",extra:"x".repeat(4096)}))).status,413);
+  assert.equal((await post(JSON.stringify({action:"ranking",query:{action:"submit",data:"x".repeat(124000)}}))).status,413);
+});
+
+test("stale group membership does not reveal a moved student's roster entry",async t=>{
+  const {a,b,db,register,manage}=await fixture(t);
+  const {uid}=await register();
+  await db.doc(`bridgeStudentAccess/${uid}`).set({classId:b.id,version:2});
+  assert.deepEqual((await manage("listStudents",{classId:a.id})).students,[]);
 });

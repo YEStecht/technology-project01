@@ -1,19 +1,23 @@
+import {bridgeRequest, serviceNotice} from "./bridge-api.js";
 import "./style.css";
 import "./office.css";
 import "./workbench.css";
 import "./game-hud.css";
 import "./account.css";
 import {openBackup} from "./save-backup.js";
+import {createRankingClient} from "./ranking-client.js";
 import {useSession} from "./session.js";
 import { initializeApp } from "firebase/app";
 import { initializeAuth, browserSessionPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
   signInWithPopup, signInWithCustomToken, signOut, onAuthStateChanged } from "firebase/auth";
 import { getFirestore, doc, getDocFromServer, setDoc, runTransaction, onSnapshot } from "firebase/firestore";
 import { createSave } from "./cloud-save.js";
+import { wireFullscreen } from "./game-controls.js";
 
 const config={apiKey:"AIzaSyDL77_U96Ib_3iZYplJOlg4dwVx4NWLAtI",authDomain:"bridge-challenge.firebaseapp.com",
   projectId:"bridge-challenge",storageBucket:"bridge-challenge.firebasestorage.app",messagingSenderId:"395153969436",appId:"1:395153969436:web:22d87ca425a8619d2f6ad9"};
 const $=s=>document.querySelector(s);
+wireFullscreen(document, $("#fullscreen"), screen.orientation);
 const dialog=$("#account"), status=$("#account-status");
 const provider=new GoogleAuthProvider();
 provider.setCustomParameters({prompt:"select_account"});
@@ -152,27 +156,27 @@ async function enter(mode, {restoring=false, customToken}={}) {
   $("#account-tools").hidden=false;
   const dashboardButton=$("#teacher-dashboard-open"), playButton=$("#teacher-play-switch");
   const rotationTools=$("#rotation-teacher-tools");
+  const officeButton=$("#teacher-office-open"), entry=$("#teacher-entry");
+  officeButton.hidden=!teacherTools;
   dashboardButton.hidden=playButton.hidden=rotationTools.hidden=!teacherTools;
   rotationTools.onclick=teacherTools?()=>$("#account-options").showModal():null;
   if (teacherTools) {
     const isActive=()=>active && !leaving && auth.currentUser?.uid===user.uid;
-    dashboardButton.onclick=async()=>{
+    const openDashboard=async()=>{
       if (!isActive() || dashboardButton.disabled) return;
-      dashboardButton.disabled=true;
+      dashboardButton.disabled=officeButton.disabled=$("#teacher-entry-dashboard").disabled=$("#teacher-entry-game").disabled=true;
       try {
+        await save.flush();
+        if (!isActive()) return;
         const {openTeacherDashboard}=await import("./teacher-dashboard.js");
+        if (!isActive()) return;
         openTeacherDashboard({
           isActive,
           request:async(action,fields={})=>{
             if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
             const token=await user.getIdToken();
             if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
-            const response=await fetch("/.netlify/functions/bridge-auth",{
-              method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},
-              body:JSON.stringify({action,...fields}),cache:"no-store",signal:AbortSignal.timeout(20000)
-            });
-            if (!response.ok) throw Object.assign(Error("요청이 실패했습니다."),{status:response.status});
-            return response.json();
+            return bridgeRequest({...fields,action},{token});
           },
           readSave:async uid=>{
             if (!isActive()) throw Error("교사 세션이 만료되었습니다.");
@@ -183,10 +187,20 @@ async function enter(mode, {restoring=false, customToken}={}) {
             return state;
           }
         });
+        if (entry.open) entry.close();
+        if ($("#account-options").open) $("#account-options").close();
       } catch {
-        if (isActive()) tell("교사 대시보드를 열지 못했습니다. 다시 시도해 주세요.");
-      } finally {dashboardButton.disabled=false;}
+        if (isActive()) {
+          const message="저장 또는 대시보드 열기에 실패했습니다. 다시 시도해 주세요.";
+          tell(message);
+          $("#teacher-entry-status").textContent=message;
+          if (!entry.open && !$("#account-options").open) $("#account-options").showModal();
+        }
+      } finally {dashboardButton.disabled=officeButton.disabled=$("#teacher-entry-dashboard").disabled=$("#teacher-entry-game").disabled=false;}
     };
+    dashboardButton.onclick=officeButton.onclick=$("#teacher-entry-dashboard").onclick=openDashboard;
+    $("#teacher-entry-game").onclick=()=>{if (isActive()) entry.close();};
+    entry.oncancel=e=>e.preventDefault();
     playButton.textContent=access.teacherDemo?"개인 플레이로 전환":"교사 시연으로 전환";
     playButton.onclick=async()=>{
       if (!isActive() || playButton.disabled) return;
@@ -202,9 +216,10 @@ async function enter(mode, {restoring=false, customToken}={}) {
     };
   }
   dialog.close();
-  useSession({...save,access});
+  useSession({...save,access,rankingProvider:createRankingClient({getToken:()=>user.getIdToken(),isActive:()=>active && !leaving && auth.currentUser?.uid===user.uid})});
   await import("./main.js");
   tell(save.dirty()?"저장 대기":"저장됨");
+  if (teacherTools && !restoring && active && !leaving) entry.showModal();
 }
 for(const b of dialog.querySelectorAll("[data-login]")) b.onclick=async()=>{
   if (unlocking) return;
@@ -303,6 +318,8 @@ const studentErrors={
   "invalid-input":"수업코드와 숫자 6자리 PIN을 확인해 주세요.",
   "invalid-nickname":"닉네임은 한글·영문 등 문자, 숫자, 공백, 밑줄, 붙임표로 1~20자를 입력해 주세요.",
   "invalid-credentials":"수업코드, 닉네임, PIN 또는 수업 개방 여부를 확인해 주세요.",
+  "invalid-attendance-number":"출석번호는 1~99 사이의 숫자로 입력해 주세요.",
+  "attendance-taken":"이미 등록된 출석번호입니다. 선생님께 문의하세요.",
   "nickname-taken":"이 수업에서 이미 사용 중인 닉네임입니다.",
   "pin-mismatch":"PIN 번호가 일치하지 않습니다.",
   "invalid-reset":"재설정 코드가 만료되었거나 이미 사용되었습니다. 선생님께 새 코드를 받으세요.",
@@ -314,7 +331,7 @@ $("#class-form").onsubmit=async e=>{
   if (rulesVersion!==2) {tell("학생 입장 준비 중입니다. 선생님께 문의해 주세요.");return;}
   const pin=$("#class-pin").value, confirm=$("#class-pin-confirm").value;
   if (classAction!=="login" && pin!==confirm) {tell(studentErrors["pin-mismatch"]);return;}
-  const input={action:classAction,code:$("#join-code").value,nickname:$("#class-nickname").value,pin};
+  const input={action:classAction,code:$("#join-code").value,nickname:$("#class-nickname").value,attendanceNumber:$("#class-attendance").value,pin};
   if (classAction==="register") input.confirm=confirm;
   if (classAction==="redeemPinReset") input.resetCode=$("#class-reset-code").value;
   $("#class-pin").value=$("#class-pin-confirm").value="";
@@ -323,16 +340,11 @@ $("#class-form").onsubmit=async e=>{
   $("#class-submit").disabled=true;
   tell("입장 확인 중");
   try {
-    const response=await fetch("/.netlify/functions/bridge-auth",{
-      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input),cache:"no-store",
-      signal:AbortSignal.timeout(20000)
-    });
-    const result=await response.json();
-    if (!response.ok) {tell(studentErrors[result.error] ?? "학생 인증 서버 연결을 확인해 주세요.");return;}
+    const result=await bridgeRequest(input);
     await enter("class",{customToken:result.customToken});
-  } catch {
+  } catch (error) {
     if (app?.name==="class" && !active) await signOut(auth).catch(()=>{});
-    tell("입장하지 못했습니다. 수업 상태와 인터넷 연결을 확인해 주세요.");
+    tell(studentErrors[error.code] || serviceNotice(error) || "입장하지 못했습니다. 수업 상태와 인터넷 연결을 확인해 주세요.");
   } finally {
     unlocking=false;
     $("#class-submit").disabled=false;

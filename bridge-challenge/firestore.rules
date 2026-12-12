@@ -23,6 +23,7 @@ service cloud.firestore {
     function managesStudent(uid) {
       let p = profile(uid);
       return teacher() && p.accountType == 'student' && p.teacherTrial == false && p.groupId is string &&
+        studentAccess(uid).classId == p.groupId &&
         get(/databases/$(database)/documents/bridgeClasses/$(p.groupId)).data.teacherUid == request.auth.uid;
     }
 
@@ -64,6 +65,8 @@ service cloud.firestore {
         allow update: if writable() && valid() && request.resource.data.revision == resource.data.revision + 1;
       }
     }
+    match /bridgeRankings/{document=**} { allow read, write: if false; }
+    match /bridgeRankingLimits/{document=**} { allow read, write: if false; }
     // The Admin SDK exclusively accesses class codes, listings, credentials and rate limits.
   }
 }

@@ -6,3 +6,11 @@
   directory = "netlify/functions"
   node_bundler = "esbuild"
   external_node_modules = ["firebase-admin"]
+  # The replay worker runs outside the function bundle and imports the same analysis modules.
+  included_files = [
+    "package.json", "server/ranking-replay-worker.js", "server/score-replay.js",
+    "src/arch-curve.js", "src/arch-response.js", "src/bridge-geometry.js", "src/bridge-model.js",
+    "src/construction-tools.js", "src/editor-geometry.js", "src/mission-design.js",
+    "src/mission-experiment.js", "src/missions.js", "src/structural-elements.js",
+    "src/traffic.js", "src/truss-analysis.js"
+  ]

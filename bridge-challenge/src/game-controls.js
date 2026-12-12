@@ -50,7 +50,7 @@ export function installControls({suspend, resume,settings,changed}) {
   const portrait=matchMedia("(orientation:portrait) and (pointer:coarse), (orientation:portrait) and (max-width:600px)");
   const title=gate.querySelector("h2"), help=gate.querySelector("p"), next=gate.querySelector("button");
   const teacherOverlay=()=>!document.querySelector("#rotation-teacher-tools").hidden &&
-    document.querySelector("#account-options[open], #teacher-dashboard[open]");
+    document.querySelector("#account-options[open], #teacher-dashboard[open], #teacher-entry[open]");
   let interrupted=false;
   function sync() {
     if (portrait.matches) {
@@ -77,10 +77,14 @@ export function installControls({suspend, resume,settings,changed}) {
   document.querySelector("#account-options").addEventListener("close",()=>{
     if (!document.querySelector("#rotation-teacher-tools").hidden) sync();
   });
+  document.querySelector("#teacher-entry")?.addEventListener("close",sync);
+  document.addEventListener("teacher-dashboard-closed",sync);
   sync();
 }
 
+const wiredFullscreen=new WeakSet();
 export function wireFullscreen(doc, button, orientation) {
+  if (!doc || !button) return;
   button.disabled=!doc.fullscreenEnabled;
   function sync() {
     const active=Boolean(doc.fullscreenElement);
@@ -89,15 +93,18 @@ export function wireFullscreen(doc, button, orientation) {
     button.setAttribute("aria-label",button.title);
     button.textContent=active ? "⛶ 해제" : "⛶ 전체 화면";
   }
-  button.onclick=async()=>{
-    try {
-      if (doc.fullscreenElement) await doc.exitFullscreen();
-      else {
-        await doc.documentElement.requestFullscreen();
-        if (doc.fullscreenElement) await orientation?.lock?.("landscape").catch(()=>{});
-      }
-    } catch { button.title="일반 창에서 계속 플레이할 수 있어요."; }
-  };
-  doc.addEventListener("fullscreenchange",sync);
+  if (!wiredFullscreen.has(button)) {
+    wiredFullscreen.add(button);
+    button.onclick=async()=>{
+      try {
+        if (doc.fullscreenElement) await doc.exitFullscreen();
+        else {
+          await doc.documentElement.requestFullscreen();
+          if (doc.fullscreenElement) await orientation?.lock?.("landscape").catch(()=>{});
+        }
+      } catch { button.title="일반 창에서 계속 플레이할 수 있어요."; }
+    };
+    doc.addEventListener("fullscreenchange",sync);
+  }
   sync();
 }

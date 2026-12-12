@@ -1,0 +1,302 @@
+/* Ranking and Hall of Fame: a fixed dark record board with only the list
+   scrolling. The artwork screen reuses the portfolio bridge preview and radar. */
+#office-frame:has(#office-flow:is([data-screen="ranking"],[data-screen="artwork"])) {
+  overflow:hidden; background:#202b27;
+}
+#office-frame #office-flow:is([data-screen="ranking"],[data-screen="artwork"]) {
+  --rank-bg:#202b27; --rank-ink:#e5e3d2; --rank-gold:#eac16e; --rank-silver:#c7d0d1;
+  --rank-bronze:#c99a70; --rank-own:#394d39; --rank-line:#3b4b42;
+  position:absolute; inset:0; top:0; left:0; transform:none; width:100%; height:100%;
+  min-height:0; padding:0; background:var(--rank-bg); color:var(--rank-ink);
+  display:block; font-family:"Office Jua","Malgun Gothic",sans-serif; box-sizing:border-box;
+}
+#office-flow:is([data-screen="ranking"],[data-screen="artwork"]) h1 {
+  font:400 clamp(22px,3.4dvh,36px)/1.05 "Office Jua","Malgun Gothic",sans-serif;
+  color:var(--rank-gold); margin:0; letter-spacing:.02em;
+}
+#office-flow .rank-shell {
+  width:min(100%,1080px); height:100%; margin:0 auto; box-sizing:border-box;
+  padding:clamp(6px,1.8svh,18px) clamp(10px,2.5vw,28px) clamp(6px,1.4svh,14px);
+  display:grid; grid-template-rows:auto auto auto auto minmax(0,1fr) auto;
+  gap:clamp(3px,.75svh,8px); min-height:0;
+}
+#office-flow .rank-shell.is-hall { grid-template-rows:auto auto auto auto minmax(0,1fr); }
+/* Explicit rows keep the scrolling body and own-record footer in place when
+   the approval gate is hidden or the Hall footer is absent. */
+#office-flow .rank-head { grid-row:1; }
+#office-flow .rank-tabs { grid-row:2; }
+#office-flow .rank-selectbar { grid-row:3; }
+#office-flow .rank-gate { grid-row:4; }
+#office-flow .rank-body { grid-row:5; }
+#office-flow .rank-own { grid-row:6; }
+#office-flow .rank-art-shell > .rank-head { grid-row:1; }
+#office-flow .rank-art-body { grid-row:2; }
+#office-flow .rank-head { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; }
+#office-flow .rank-head > div:first-child { min-width:0; }
+#office-flow .rank-head small {
+  display:block; margin-bottom:5px; font:400 clamp(9px,1.35dvh,12px)/1.2 "Office Galmuri",monospace;
+  letter-spacing:.13em; color:#9fb0a0;
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#office-flow .rank-head-actions { display:flex; align-items:center; gap:8px; flex:none; }
+#office-flow .rank-dev-badge {
+  padding:3px 7px; border:1px solid #8b7440; border-radius:999px;
+  color:#f0d69a; background:#3a3a28; font:400 clamp(9px,1.3dvh,12px)/1.1 "Office Galmuri",monospace;
+  white-space:nowrap;
+}
+#office-flow .rank-close { flex:none; padding:6px 12px; font-size:clamp(12px,1.8dvh,15px); white-space:nowrap; }
+
+#office-flow .rank-shell button {
+  border:1px solid #5b6b5f; background:#2a3932; color:var(--rank-ink);
+  box-shadow:none; border-radius:7px; font-family:inherit; font-weight:400;
+}
+#office-flow .rank-shell button:not(:disabled):hover { background:#34483c; filter:none; }
+#office-flow .rank-shell button:disabled { opacity:1; color:#76837a; background:#25332c; border-color:#3c4b42; }
+#office-flow .rank-shell button:not(:disabled):active { translate:0 1px; box-shadow:none; }
+#office-flow .rank-shell button:focus-visible { outline:3px solid var(--rank-gold); outline-offset:1px; }
+
+#office-flow .rank-tabs { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; width:100%; }
+#office-flow .rank-tabs button {
+  min-height:clamp(30px,4.6dvh,42px); padding:3px 10px; border-radius:6px;
+  font:400 clamp(12px,1.9dvh,16px)/1.1 "Office Jua","Malgun Gothic",sans-serif; letter-spacing:.02em;
+  color:#b8c3b7;
+}
+#office-flow .rank-tabs button[aria-selected="true"] {
+  color:#202b27; background:var(--rank-gold); border-color:var(--rank-gold);
+  box-shadow:inset 0 0 0 2px #f6dfae;
+}
+
+#office-flow .rank-selectbar { display:flex; align-items:stretch; justify-content:space-between; gap:8px; min-width:0; flex-wrap:wrap; }
+#office-flow .rank-stepper { display:flex; align-items:center; gap:clamp(4px,.7vw,8px); min-width:0; }
+#office-flow .rank-stepper > small, #office-flow .rank-year > small {
+  font:400 clamp(9px,1.35dvh,12px)/1.15 "Office Galmuri",monospace; letter-spacing:.1em; color:#9fb0a0;
+}
+#office-flow .rank-stepper button {
+  flex:none; width:clamp(30px,4.4dvh,36px); height:clamp(30px,4.4dvh,36px); min-height:0; padding:0;
+  display:grid; place-items:center; font:400 clamp(19px,2.8dvh,24px)/1 "Office Do Hyeon",sans-serif;
+}
+#office-flow .rank-mission-label { display:flex; align-items:baseline; gap:.5em; min-width:0; }
+#office-flow .rank-mission-label b {
+  font:400 clamp(16px,2.4dvh,21px)/1 "Office Galmuri",monospace; color:var(--rank-gold);
+  font-variant-numeric:tabular-nums;
+}
+#office-flow .rank-mission-label span {
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-size:clamp(13px,2dvh,17px); color:var(--rank-ink);
+}
+#office-flow .rank-year { display:flex; align-items:center; gap:6px; flex:none; }
+#office-flow .rank-year b {
+  font:400 clamp(14px,2dvh,18px)/1 "Office Galmuri",monospace; color:var(--rank-ink);
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+#office-flow .rank-year button {
+  width:clamp(28px,4dvh,34px); height:clamp(28px,4dvh,34px); min-height:0; padding:0;
+  display:grid; place-items:center; font:400 clamp(17px,2.6dvh,22px)/1 "Office Do Hyeon",sans-serif;
+}
+
+#office-flow .rank-gate {
+  margin:0; padding:clamp(3px,.7dvh,6px) clamp(7px,1.1vw,10px);
+  border:1px solid #5b6752; border-left:3px solid var(--rank-gold); border-radius:5px;
+  background:#2b382f; color:#e2dfc8; font-size:clamp(12px,1.8dvh,15px); line-height:1.4;
+  word-break:keep-all;
+}
+#office-flow .rank-gate[hidden] { display:none; }
+
+#office-flow .rank-body {
+  min-height:0; overflow-y:auto; overscroll-behavior:contain; position:relative;
+  padding:0 2px 2px; transition:opacity .16s ease, transform .16s ease;
+  scrollbar-color:#5a6b5f #202b27; scrollbar-width:thin;
+}
+#office-flow .rank-body.is-loading { opacity:.45; transform:translateY(2px); }
+#office-flow .rank-list { list-style:none; margin:0; padding:0; display:grid; gap:1px; }
+#office-flow .rank-row {
+  display:grid; grid-template-columns:2.8em minmax(0,1fr) auto minmax(3.9em,auto);
+  align-items:center; gap:clamp(4px,1vw,12px); width:100%; min-height:clamp(30px,5.4dvh,44px);
+  margin:0; padding:2px clamp(4px,.8vw,8px); border:0; border-bottom:1px solid var(--rank-line);
+  border-radius:0; background:transparent; color:var(--rank-ink); text-align:left;
+  font-family:inherit; font-size:clamp(13px,2dvh,17px); line-height:1.2;
+  animation:rank-row-in .32s ease-out both; animation-delay:calc(var(--i,0) * 38ms);
+}
+#office-flow .rank-shell .rank-row { border:0; border-bottom:1px solid var(--rank-line); border-radius:0; background:transparent; box-shadow:none; }
+#office-flow .rank-shell .rank-row:disabled { background:transparent; border-color:var(--rank-line); color:var(--rank-ink); }
+#office-flow .rank-shell .rank-row.is-own,
+#office-flow .rank-shell .rank-row.is-own:disabled { background:var(--rank-own); border-color:#657b5f; }
+#office-flow .rank-row.is-gated { grid-template-columns:2.8em minmax(0,1fr); }
+#office-flow .rank-row:not(:disabled):hover { background:#2b3b33; }
+#office-flow .rank-row.is-own:not(:disabled):hover { background:#446046; }
+#office-flow .rank-num {
+  font:400 clamp(18px,2.7dvh,24px)/1 "Office Galmuri",monospace; color:#aeb9af;
+  text-align:center; font-variant-numeric:tabular-nums;
+}
+#office-flow .rank-row[data-rank="1"] { --medal:var(--rank-gold); }
+#office-flow .rank-row[data-rank="2"] { --medal:var(--rank-silver); }
+#office-flow .rank-row[data-rank="3"] { --medal:var(--rank-bronze); }
+#office-flow .rank-row[data-rank="1"] .rank-num,
+#office-flow .rank-row[data-rank="2"] .rank-num,
+#office-flow .rank-row[data-rank="3"] .rank-num,
+#office-flow .rank-row[data-rank="1"] .rank-score,
+#office-flow .rank-row[data-rank="2"] .rank-score,
+#office-flow .rank-row[data-rank="3"] .rank-score,
+#office-flow .rank-row[data-rank="1"] .rank-name,
+#office-flow .rank-row[data-rank="2"] .rank-name,
+#office-flow .rank-row[data-rank="3"] .rank-name { color:var(--medal); }
+#office-flow .rank-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+#office-flow .rank-score {
+  font:400 clamp(17px,2.5dvh,22px)/1 "Office Galmuri",monospace; text-align:right;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+#office-flow .rank-score small { font:inherit; font-size:.65em; color:#9fb0a0; letter-spacing:0; }
+#office-flow .rank-art {
+  justify-self:end; text-align:right; white-space:nowrap;
+  font:400 clamp(10px,1.55dvh,13px)/1.1 "Office Galmuri",monospace; letter-spacing:0;
+}
+#office-flow .rank-art.is-open { color:var(--rank-gold); }
+#office-flow .rank-art.is-locked { color:#95a197; }
+#office-flow .rank-art.is-none { color:#7f8c82; }
+#office-flow .rank-row:disabled .rank-name { color:#a7b2a7; }
+#office-flow .rank-row:disabled[data-rank="1"] .rank-name,
+#office-flow .rank-row:disabled[data-rank="2"] .rank-name,
+#office-flow .rank-row:disabled[data-rank="3"] .rank-name { color:var(--rank-ink); }
+
+#office-flow .rank-own {
+  min-height:clamp(42px,7dvh,58px); background:var(--rank-own); border:1px solid #657b5f;
+  border-radius:7px; padding:clamp(4px,.8dvh,8px) clamp(8px,1.4vw,14px);
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+#office-flow .rank-own[hidden] { display:none; }
+#office-flow .rank-own-copy { display:grid; gap:1px; min-width:0; }
+#office-flow .rank-own-copy small {
+  font:400 clamp(9px,1.35dvh,11px)/1.2 "Office Galmuri",monospace; letter-spacing:.08em; color:#c4d0b6;
+}
+#office-flow .rank-own-copy span {
+  font-size:clamp(10px,1.55dvh,13px); color:#dce2cd; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#office-flow .rank-own-values { display:flex; align-items:baseline; gap:clamp(5px,.8vw,9px); min-width:0; }
+#office-flow .rank-own-rank { font:400 clamp(17px,2.5dvh,22px)/1 "Office Galmuri",monospace; color:var(--rank-gold); font-variant-numeric:tabular-nums; }
+#office-flow .rank-own-name { font-size:clamp(12px,1.8dvh,15px); color:#f0eedb; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:12em; }
+#office-flow .rank-own-score { font:400 clamp(19px,2.9dvh,26px)/1 "Office Galmuri",monospace; color:#fff3cf; font-variant-numeric:tabular-nums; }
+#office-flow .rank-own-values small { font:400 clamp(9px,1.4dvh,11px)/1 "Office Galmuri",monospace; color:#c4d0b6; }
+#office-flow .rank-own-empty { color:#e0e3ce; font-size:clamp(11px,1.7dvh,14px); }
+
+#office-flow .rank-state {
+  min-height:100%; display:grid; place-items:center; align-content:center; gap:5px;
+  padding:clamp(10px,3dvh,28px) 8px; text-align:center; color:#c7d0d1;
+}
+#office-flow .rank-state b {
+  font:400 clamp(15px,2.4dvh,21px)/1.25 "Office Do Hyeon",sans-serif; color:var(--rank-ink);
+  word-break:keep-all;
+}
+#office-flow .rank-state span { font-size:clamp(11px,1.7dvh,14px); color:#aab7aa; line-height:1.4; word-break:keep-all; }
+#office-flow .rank-state button { margin-top:4px; padding:5px 16px; font-size:clamp(12px,1.8dvh,15px); }
+#office-flow .rank-state-icon {
+  width:clamp(30px,5dvh,44px); height:clamp(30px,5dvh,44px); display:grid; place-items:center;
+  border:2px solid #657a68; border-radius:50%; color:var(--rank-gold);
+  font:400 clamp(17px,3dvh,25px)/1 "Office Galmuri",monospace;
+}
+#office-flow .rank-skeleton { display:grid; gap:4px; padding:2px 0; width:100%; }
+#office-flow .rank-skeleton i {
+  display:block; height:clamp(28px,5.2dvh,42px); border-radius:4px;
+  background:linear-gradient(90deg,#28372f 0%,#35473b 45%,#28372f 90%);
+  background-size:220% 100%; animation:rank-shimmer 1.15s linear infinite;
+}
+#office-flow .rank-skeleton i:nth-child(2n) { opacity:.72; }
+
+/* Artwork viewer: existing bridge preview and radar on a cream sheet. */
+#office-flow .rank-art-shell { grid-template-rows:auto minmax(0,1fr); }
+#office-flow .rank-art-body {
+  min-height:0; overflow-y:auto; overscroll-behavior:contain; display:grid;
+  grid-template-columns:minmax(0,1.32fr) minmax(0,.92fr); gap:clamp(10px,2vw,22px);
+  align-content:start; padding-bottom:4px; scrollbar-color:#5a6b5f #202b27; scrollbar-width:thin;
+}
+#office-flow .rank-art-body:has(> .rank-state) {
+  grid-template-columns:minmax(0,1fr); align-content:stretch;
+}
+#office-flow .rank-art-body > .rank-state { grid-column:1/-1; }
+#office-flow .rank-art-figure {
+  margin:0; min-width:0; background:#f5eedc; border:1px solid #b7a887; border-radius:10px;
+  padding:clamp(7px,1.3vw,14px); box-shadow:0 3px 0 #0002;
+}
+#office-flow .rank-art-figure figcaption {
+  margin-top:6px; text-align:center; color:#5e5036; font-size:clamp(10px,1.5dvh,13px);
+}
+#office-flow .rank-art-preview { background:#f5eedc; border-radius:6px; overflow:hidden; }
+#office-flow .rank-art-preview svg { width:100%; height:auto; max-height:min(54dvh,520px); display:block; }
+#office-flow .rank-art-preview p { margin:0; padding:clamp(24px,8dvh,80px) 10px; text-align:center; color:#6f624c; }
+#office-flow .rank-art-info { display:grid; align-content:start; gap:clamp(4px,.8dvh,8px); min-width:0; }
+#office-flow .rank-art-info > small {
+  font:400 clamp(9px,1.35dvh,12px)/1.2 "Office Galmuri",monospace; letter-spacing:.1em; color:#9fb0a0;
+}
+#office-flow .rank-art-name {
+  font:400 clamp(20px,3.3dvh,30px)/1.1 "Office Do Hyeon",sans-serif; color:var(--rank-gold);
+  overflow-wrap:anywhere;
+}
+#office-flow .rank-art-meta { display:flex; flex-wrap:wrap; gap:4px 10px; color:#c7d0d1; font-size:clamp(11px,1.7dvh,14px); }
+#office-flow .rank-art-score { display:flex; align-items:baseline; gap:6px; color:#fff3cf; }
+#office-flow .rank-art-score strong {
+  font:400 clamp(36px,7dvh,62px)/.95 "Office Galmuri",monospace; font-variant-numeric:tabular-nums;
+}
+#office-flow .rank-art-score span { font-size:clamp(11px,1.7dvh,14px); color:#c7d0d1; }
+#office-flow .rank-art-radar {
+  background:#f5eedc; border:1px solid #b7a887; border-radius:10px; padding:clamp(3px,.7vw,7px);
+}
+#office-flow .rank-art-radar svg { width:100%; display:block; max-height:min(30dvh,210px); }
+#office-flow .rank-art-note {
+  margin:0; padding-top:4px; border-top:1px solid #3b4b42; color:#a7b4a8;
+  font-size:clamp(10px,1.45dvh,12px); line-height:1.35; word-break:keep-all;
+}
+#office-flow .rank-art-actions { display:flex; gap:6px; flex-wrap:wrap; }
+#office-flow .rank-art-actions button { padding:5px 12px; font-size:clamp(12px,1.8dvh,15px); }
+
+@keyframes rank-row-in { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+@keyframes rank-shimmer { from { background-position:100% 0; } to { background-position:-120% 0; } }
+
+@media (orientation:landscape) and (max-height:600px) {
+  #office-flow .rank-shell { padding:4px clamp(8px,1.5vw,16px) 4px; gap:3px; }
+  #office-flow .rank-head small { margin-bottom:4px; font-size:9px; }
+  #office-flow .rank-close { padding:3px 9px; min-height:30px; font-size:12px; }
+  #office-flow .rank-dev-badge { padding:2px 5px; font-size:9px; }
+  #office-flow .rank-tabs button { min-height:27px; font-size:clamp(11px,3.2dvh,14px); padding:2px 8px; }
+  #office-flow .rank-stepper > small, #office-flow .rank-year > small { font-size:9px; }
+  #office-flow .rank-stepper button, #office-flow .rank-year button {
+    width:clamp(27px,7.2dvh,32px); height:clamp(27px,7.2dvh,32px); min-height:0; font-size:17px;
+  }
+  #office-flow .rank-mission-label b { font-size:clamp(14px,4dvh,18px); }
+  #office-flow .rank-mission-label span { font-size:clamp(11px,3.2dvh,14px); }
+  #office-flow .rank-year b { font-size:clamp(12px,3.5dvh,15px); }
+  #office-flow .rank-gate { font-size:clamp(11px,3dvh,13px); padding:2px 7px; }
+  #office-flow .rank-row { min-height:clamp(27px,7.4dvh,34px); font-size:clamp(11px,3.1dvh,14px); gap:4px 8px; }
+  #office-flow .rank-num { font-size:clamp(15px,4.3dvh,19px); }
+  #office-flow .rank-score { font-size:clamp(14px,4dvh,18px); }
+  #office-flow .rank-art { font-size:clamp(9px,2.5dvh,11px); }
+  #office-flow .rank-own { min-height:clamp(36px,10dvh,48px); padding:3px 9px; }
+  #office-flow .rank-own-copy small { font-size:9px; }
+  #office-flow .rank-own-copy span { font-size:clamp(9px,2.5dvh,11px); }
+  #office-flow .rank-own-rank { font-size:clamp(15px,4.2dvh,19px); }
+  #office-flow .rank-own-name { font-size:clamp(10px,3dvh,13px); max-width:9em; }
+  #office-flow .rank-own-score { font-size:clamp(17px,4.8dvh,22px); }
+  #office-flow .rank-art-body { gap:8px; }
+  #office-flow .rank-art-figure { padding:6px; }
+  #office-flow .rank-art-preview svg { max-height:59dvh; }
+  #office-flow .rank-art-name { font-size:clamp(17px,4.6dvh,23px); }
+  #office-flow .rank-art-score strong { font-size:clamp(29px,9dvh,44px); }
+  #office-flow .rank-art-radar svg { max-height:27dvh; }
+  #office-flow .rank-state { padding:6px; }
+}
+
+@media (max-width:560px) {
+  #office-flow .rank-selectbar { display:grid; gap:4px; justify-content:stretch; }
+  #office-flow .rank-year { justify-self:start; }
+  #office-flow .rank-tabs { width:100%; }
+  #office-flow .rank-art-body { grid-template-columns:1fr; }
+  #office-flow .rank-art-preview svg { max-height:44dvh; }
+  #office-flow .rank-own { flex-wrap:wrap; }
+  #office-flow .rank-own-values { width:100%; justify-content:flex-end; }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  #office-flow .rank-row, #office-flow .rank-skeleton i { animation:none; }
+  #office-flow .rank-body { transition:none; }
+}
+
+#office-flow .rank-own button { font: inherit; font-size: 12px; padding: 4px 8px; color: #fff3cf; background: #304a39; border: 1px solid #9da98c; border-radius: 4px; cursor: pointer; }
+#office-flow .rank-own button:disabled { opacity: .6; cursor: wait; }

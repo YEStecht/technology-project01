@@ -84,6 +84,8 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     requireValue(network, 503, "unavailable");
     const code = typeof input.code === "string" ? input.code.trim().toUpperCase() : "";
     const nickname = nicknameOf(input.nickname);
+    const attendanceNumber = typeof input.attendanceNumber === "string" && /^[1-9][0-9]?$/.test(input.attendanceNumber) ? Number(input.attendanceNumber) : null;
+    requireValue(attendanceNumber !== null, 400, "invalid-attendance-number");
     requireValue(/^[A-Z0-9]{8,32}$/.test(code) && typeof input.pin === "string" && /^[0-9]{6}$/.test(input.pin),
       400, "invalid-input");
     if (action === "register") requireValue(input.pin === input.confirm, 400, "pin-mismatch");
@@ -102,6 +104,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     requireValue((await accessRef.get()).data()?.active === true, 401, "invalid-credentials");
     const nameKey = createHash("sha256").update(nickname.toLowerCase()).digest("hex");
     const nameRef = db.doc(`bridgeClasses/${classId}/names/${nameKey}`);
+    const numberRef = db.doc(`bridgeClasses/${classId}/attendance/${attendanceNumber}`);
     const existingUid = (await nameRef.get()).data()?.uid;
 
     async function validateClass(tx) {
@@ -116,11 +119,15 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
       const pin = await seal(input.pin);
       await db.runTransaction(async tx => {
         await validateClass(tx);
+        const room = (await tx.get(db.doc(`bridgeClasses/${classId}`))).data();
+        requireValue(room, 401, "invalid-credentials");
         requireValue(!(await tx.get(nameRef)).exists, 409, "nickname-taken");
+        requireValue(!(await tx.get(numberRef)).exists, 409, "attendance-taken");
+        tx.create(numberRef, { uid });
         tx.create(nameRef, { uid });
         tx.create(db.doc(`bridgeStudentSecrets/${uid}`), { pin });
         tx.create(db.doc(`bridgeStudentAccess/${uid}`), { classId, version: 1 });
-        tx.create(db.doc(`users/${uid}`), { nickname, groupId: classId, teacherTrial: false, accountType: "student" });
+        tx.create(db.doc(`users/${uid}`), { nickname, groupId: classId, teacherTrial: false, accountType: "student", attendanceNumber, schoolYear: room.schoolYear ?? null });
       });
       return token(uid, 1);
     }
@@ -133,13 +140,25 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     const studentAccess = (await studentRef.get()).data();
     requireValue(studentAccess?.classId === classId, 401, "invalid-credentials");
 
+    async function bindAttendance(tx) {
+      const profileRef = db.doc(`users/${existingUid}`);
+      const profile = (await tx.get(profileRef)).data();
+      const number = (await tx.get(numberRef)).data();
+      requireValue(profile?.accountType === "student" && profile.teacherTrial === false && profile.groupId === classId, 401, "invalid-credentials");
+      requireValue(profile.attendanceNumber == null || profile.attendanceNumber === attendanceNumber, 401, "invalid-credentials");
+      requireValue(!number || number.uid === existingUid, 409, "attendance-taken");
+      if (!number) tx.create(numberRef, { uid: existingUid });
+      if (profile.attendanceNumber == null) tx.update(profileRef, { attendanceNumber });
+    }
+
     if (action === "login") {
       const saved = (await secretRef.get()).data()?.pin;
       requireValue(saved && equal(saved.hash, await pinHash(input.pin, saved.salt)), 401, "invalid-credentials");
       await db.runTransaction(async tx => {
         await validateClass(tx);
         const current = (await tx.get(studentRef)).data();
-        requireValue(current?.version === studentAccess.version, 401, "invalid-credentials");
+        requireValue(current?.classId === classId && current.version === studentAccess.version, 401, "invalid-credentials");
+        await bindAttendance(tx);
       });
       return token(existingUid, studentAccess.version);
     }
@@ -152,7 +171,8 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
       await validateClass(tx);
       const current = (await tx.get(studentRef)).data();
       const saved = (await tx.get(secretRef)).data();
-      requireValue(current?.version === studentAccess.version && validReset(saved?.reset), 401, "invalid-reset");
+      requireValue(current?.classId === classId && current.version === studentAccess.version && validReset(saved?.reset), 401, "invalid-reset");
+      await bindAttendance(tx);
       tx.set(secretRef, { pin });
       tx.update(studentRef, { version: current.version + 1 });
       // Give the student a fresh login budget after successful recovery.
@@ -186,14 +206,17 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
   async function teacher(action, input, header) {
     const uid = await googleUser(header);
     const role = db.doc(`teachers/${uid}`);
-    function assertApproved(snapshot) {
-      requireValue(snapshot.exists, 403, "teacher-required");
+    async function assertApproved(tx) {
+      const [teacher,student] = await Promise.all([tx.get(role),tx.get(db.doc(`bridgeStudentAccess/${uid}`))]);
+      requireValue(teacher.exists && !student.exists, 403, "teacher-required");
     }
 
     if (action === "listClasses") {
-      assertApproved(await role.get());
-      const classes = await db.collection("bridgeClasses").where("teacherUid", "==", uid).get();
-      return { classes: classes.docs.map(doc => ({ id: doc.id, ...doc.data() })) };
+      return db.runTransaction(async tx => {
+        await assertApproved(tx);
+        const classes = await tx.get(db.collection("bridgeClasses").where("teacherUid", "==", uid));
+        return { classes: classes.docs.map(doc => ({ ...doc.data(), id: doc.id })) };
+      });
     }
 
     if (action === "createClass") {
@@ -203,9 +226,9 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
         const code = randomBytes(8).toString("hex").toUpperCase();
         const codeRef = db.doc(`bridgeClassCodes/${code}`);
         const policy = { active: true, chapters: { chapter1: true, chapter2: false, chapter3: false }, freeDesign: true };
-        const room = { teacherUid: uid, code, name, ...policy };
+        const room = { teacherUid: uid, code, name, schoolYear: "TEST", ...policy };
         const created = await db.runTransaction(async tx => {
-          assertApproved(await tx.get(role));
+          await assertApproved(tx);
           if ((await tx.get(codeRef)).exists) return false;
           tx.create(codeRef, { classId: id });
           tx.create(db.doc(`bridgeClasses/${id}`), room);
@@ -220,7 +243,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     const id = classIdOf(input.classId);
     const classRef = db.doc(`bridgeClasses/${id}`);
     const ownedClass = async tx => {
-      assertApproved(await tx.get(role));
+      await assertApproved(tx);
       const room = (await tx.get(classRef)).data();
       requireValue(room?.teacherUid === uid, 404, "class-not-found");
       return room;
@@ -251,10 +274,14 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     if (action === "listStudents") {
       return db.runTransaction(async tx => {
         await ownedClass(tx);
-        const roster = await tx.get(db.collection("users").where("groupId", "==", id));
+        const [roster, access] = await Promise.all([
+          tx.get(db.collection("users").where("groupId", "==", id)),
+          tx.get(db.collection("bridgeStudentAccess").where("classId", "==", id))
+        ]);
+        const enrolled = new Set(access.docs.map(doc => doc.id));
         return { students: roster.docs.flatMap(doc => {
-          const { nickname, accountType, teacherTrial } = doc.data();
-          return accountType === "student" && teacherTrial === false ? [{ uid: doc.id, nickname }] : [];
+          const { nickname, accountType, teacherTrial, attendanceNumber } = doc.data();
+          return enrolled.has(doc.id) && accountType === "student" && teacherTrial === false ? [{ uid: doc.id, nickname, attendanceNumber: attendanceNumber ?? null }] : [];
         }) };
       });
     }

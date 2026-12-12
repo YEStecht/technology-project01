@@ -98,3 +98,18 @@ test("existing Google UID retains its save and only authorized teachers have a s
   await assertFails(getDoc(doc(db("t2","google.com"),"users/t1/saves/teacher-demo")));
   await assertFails(setDoc(doc(db("a","custom",2),"users/a/saves/teacher-demo"),save));
 });
+
+test("rankings and rate counters are server-only, even for teachers and owners",async()=>{
+  for (const client of [db("a","custom",2),db("t1","google.com"),env.unauthenticatedContext().firestore()]) {
+    for (const path of ["bridgeRankings/TEST/missions/ch1-1/records/a",
+      "bridgeRankings/2026/missions/ch1-1/records/a","bridgeRankingLimits/a","bridgeClasses/alpha/attendance/1"]) {
+      await assertFails(getDoc(doc(client,path)));
+      await assertFails(setDoc(doc(client,path),{verified:true}));
+    }
+  }
+});
+test("a stale profile never authorizes teacher reads for a student of another class",async()=>{
+  await seed({"users/moved":{...profile("alpha"),accountType:"student"},
+    "bridgeStudentAccess/moved":{classId:"beta",version:1},"users/moved/saves/chapter1":save});
+  await assertFails(getDoc(doc(db("t1","google.com"),"users/moved/saves/chapter1")));
+});

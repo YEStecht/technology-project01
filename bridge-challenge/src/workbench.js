@@ -1,3 +1,4 @@
+import { researchNote } from "./research-notes.js";
 const $ = selector => document.querySelector(selector);
 // Chrome pointer coordinates pass through float32. Preserve exact SVG units at any zoom
 // without quantizing real off-grid strokes (e.g. a cable anchored along a road).
@@ -63,21 +64,8 @@ export function setupWorkbench() {
 }
 
 // Diagrams illustrate a load path, not a solved design or a second analysis.
-const diagrams = [
-  ["M12 45H148", "양쪽 받침으로", "사람이 가운데에 있을 때 거더가 가장 크게 휘는지 관찰해 보세요."],
-  ["M12 45H148 M80 45V68", "중간 받침으로", "가운데 받침이 도로의 긴 구간을 둘로 나눠요."],
-  ["M12 45L47 15L80 45L113 15L148 45 M12 45H148", "삼각형을 따라", "삼각형 꼭짓점에서 다음 부재로 힘이 이어져요."],
-  ["M12 45L80 15L148 45Z", "누름과 당김", "절점에서 만나는 부재들이 서로 다른 방향으로 힘을 전달해요."],
-  ["M12 56Q80 -15 148 56 M12 25H148 M55 25V29 M105 25V29", "리브에서 교대로", "눌린 아치가 밀어내는 힘을 양쪽 교대가 받아 줘요."],
-  ["M12 52Q80 -20 148 52Z M80 16V52", "양끝을 잇는 타이", "아치가 밖으로 미는 동안 타이는 양끝을 안쪽으로 당겨요."],
-  ["M12 48H148 M80 58V8 M24 48L80 8L136 48", "케이블에서 주탑으로", "비스듬한 케이블 장력의 위쪽 성분이 도로 하중을 나눠 받아요."],
-  ["M12 48H148 M35 48V62 M122 48V62 M35 48L78 20L122 48", "여러 하중 전달 경로", "항로를 열어 둔 채 힘을 전달하는 경로를 바꾸면 비용과 처짐도 달라져요."],
-];
 export function learningCard(m) {
-  const [path,label,description]=diagrams[m.order-1];
-  return `<svg viewBox="0 0 160 70" role="img" aria-label="${label}"><path d="${path}" fill="none" stroke="#65594b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M76 2v12m-5-5 5 5 5-5" fill="none" stroke="#a4513c" stroke-width="2.5" stroke-linecap="round"/></svg>
-    <div><strong>설계의 비밀 · ${label}</strong><p>${m.knowledge} ${description}</p></div>`;
+  return researchNote(m, axialColor);
 }
 export function axialColor(force) {
   if(force.type==="zero" || force.slack) return "#737777";

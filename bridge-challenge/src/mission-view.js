@@ -49,7 +49,7 @@ export function showBrief(m, progress) {
   $("#mission-advice").textContent = m
     ? `경간 ${m.spanM} m · 지정 통행 ${traffic} · 추천 도구 ${m.tools.join(", ")}. ${m.hint} ` +
       (m.terrain.pierZones.length && (!m.allowedTools || m.allowedTools.includes("pier"))
-        ? "초록색 지면에 교각 받침 전체를 놓으세요."
+        ? "노란 점선 위에 교각 받침 전체를 놓으세요."
         : "이 미션에서는 교각을 설치할 수 없어요.")
     : "자유 설계 실험은 미션 점수에 기록되지 않아요.";
   if (m?.approval.loadTool) {
@@ -89,7 +89,11 @@ export function showBrief(m, progress) {
       (m.allowedTools && !m.allowedTools.includes("pier") ? [] : pierZones)
         .map(([l, r]) => {
           const strip = [[l, groundAt(m, l)], ...ground.filter(([x]) => l < x && x < r), [r, groundAt(m, r)]];
-          return `<polyline points="${strip.map(p => p.join(",")).join(" ")}" fill="none" stroke="#247354" stroke-width="8"/>`;
+          const points = strip.map(p => p.join(",")).join(" ");
+          return `<g class="pier-site" fill="none" stroke-dasharray="12 11" stroke-linejoin="round" pointer-events="none">
+            <polyline points="${points}" stroke="#343414" stroke-width="8" stroke-linecap="round"/>
+            <polyline points="${points}" stroke="#f5ff00" stroke-width="5" stroke-linecap="round"/>
+          </g>`;
         })
         .join("") +
       clearances
@@ -109,7 +113,7 @@ export function showBrief(m, progress) {
   }
   const seats = m ? m.towerSeats ?? [] : FREE_TOWER_SEATS;
   $("#bank-signs").insertAdjacentHTML("beforeend",seats.map(p=>
-    `<g transform="translate(${p.x} ${p.y})"><rect x="-14" width="28" height="8" fill="#655c50"/><circle r="6" fill="#247354"/><text y="28" text-anchor="middle">주탑 기초</text></g>`
+    `<g transform="translate(${p.x} ${p.y})"><rect x="-17" width="34" height="9" rx="2" fill="#655c50"/><circle r="12" fill="#fff6cf" fill-opacity=".75" stroke="#247354" stroke-width="2" stroke-dasharray="3 2"/><circle r="5" fill="#247354"/><text y="28" text-anchor="middle" paint-order="stroke" stroke="#fff6cf" stroke-width="4" fill="#234d39">주탑 기초</text></g>`
   ).join(""));
   const end = m?.supports[1] ?? { x: 840, y: 360 };
   $(".goal-ring").setAttribute("cx", end.x);
@@ -135,5 +139,5 @@ export function showScore(score, first, m, progress) {
   const upcoming = m && !progress.canEnter(MISSIONS[m.order]?.id) && MISSIONS[m.order]?.inDevelopment;
   $("#next-mission").disabled = Boolean(upcoming);
   if (score) $("#next-mission").textContent = upcoming ? `다음 미션 · ${upcoming} 개발 중`
-    : m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션 시작";
+    : m.order === MISSIONS.length ? "자유 설계 시작" : "다음 미션으로";
 }

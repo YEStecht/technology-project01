@@ -70,3 +70,11 @@ body:has(.game-shell:not([hidden])) #account-tools {bottom:var(--hud-bottom);rig
 #account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login):focus-visible {outline:3px solid #91b6ad;outline-offset:3px}
 @media(max-width:480px){#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login){font-size:21px;min-height:130px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) small{font-size:17px}}
 @media(orientation:landscape) and (max-height:480px){#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login){min-height:100px;padding:8px;gap:4px;font-size:21px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) svg{width:30px;height:30px}#account .account-choice-grid :is(#choose-class,[data-login],#class-register,#class-login) small{font-size:17px}}
+
+#teacher-entry {width:min(420px,calc(100% - 32px));box-sizing:border-box;padding:24px;border:1px solid #315b43;border-radius:12px;background:#fff;color:#263e35;font:16px/1.5 system-ui,sans-serif;}
+#teacher-entry::backdrop {background:#202d27ca;}
+#teacher-entry button {display:block;width:100%;min-height:48px;margin:10px 0;border:1px solid #315b43;border-radius:7px;background:#fff;color:#263e35;font:inherit;cursor:pointer;}
+#teacher-entry-dashboard {background:#315b43!important;color:#fff!important;}
+#teacher-entry-status {display:block;color:#a03532;}
+body:has(.game-shell:not([hidden])) #teacher-office-open {display:none;}
+#teacher-office-open[hidden] {display:none!important;}

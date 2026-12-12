@@ -1,3 +1,4 @@
+import {createRankingAttempt} from "./ranking-retry.js";
 import { recordFailureDetails } from "./failure-statistics.js";
 import {session} from "./session.js";
 import { missionArtUrl } from "./mission-art.js";
@@ -65,6 +66,7 @@ let view = BUILD_VIEW;
 let allowFirstRoad = true;
 const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
 let experiment = null;
+let secretTimer = null;
 const drawTraffic = createTrafficDisplay(svg, $("#traffic-layer"));
 const inventory = trafficInventory($("#traffic-items"), $("#traffic-count"), () => {
   if (!mission) {session.state.settings.freeCounts={...inventory.counts};session.changed();}
@@ -376,21 +378,10 @@ function render() {
   const finished = experiment?.phase === "finished";
   const phase=!experiment?"design":!finished?"test":experiment.inspect?"inspect":"result";
   $(".game-shell").dataset.phase=phase;
-  $("#analysis-result").hidden=!finished || !!experiment?.stamping;
+  $("#result-stack").hidden = $("#analysis-result").hidden=!finished || !!experiment?.stamping;
   $("#result-title").textContent=experiment?.inspect?"실패 순간 · 원인 분석":analysisResult?.passed ? "설계 결과":"설계 결과";
   $("#inspect-failure").hidden=!finished || !!analysisResult?.passed || !!experiment?.inspect;
   $("#analysis-note").hidden=!experiment?.inspect;
-  $("#secret-card").hidden=!experiment?.first;
-  $("#result-learning").hidden=!experiment?.first;
-  if(experiment?.first && !experiment.stamping && !experiment.secretShown) {
-    experiment.secretShown = true;
-    $("#secret-card").innerHTML=learningCard(mission);
-    $("#result-learning").open = true;
-    $("#secret-card").classList.remove("secret-reveal");
-    void $("#secret-card").offsetWidth;
-    $("#secret-card").classList.add("secret-reveal");
-    sound("sketch");
-  }
   const canRun = roadConnected && Object.values(inventory.counts).some(Boolean);
   $("#run-analysis").disabled = !canRun || (locked && !finished);
   $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
@@ -964,6 +955,9 @@ $("#zoom-out").addEventListener("click", () => zoomFromCenter(0.8));
 $("#zoom-in").addEventListener("click", () => zoomFromCenter(1.25));
 $("#fit-view").addEventListener("click", () => { if (!experiment) { pointers.reset(); showView(defaultCamera()); } });
 function leaveExperiment() {
+  $("#ranking-submit-status").hidden = true;
+  if (secretTimer) { clearTimeout(secretTimer); secretTimer = null; }
+  closeSecretModal();
   if (!experiment) return;
   cancelAnimationFrame(experiment.collapseHandle);
   cancelAnimationFrame(experiment.celebrateHandle);
@@ -1093,12 +1087,54 @@ function renderResultOverview() {
     : hints[0]?.hint ?? "지지점과 통행 경로를 확인해 보세요.";
 }
 
+// Approval reward card. The dialog is static in index.html so it is only
+// created and wired once; opening it never changes result, score or progress.
+function closeSecretModal() {
+  const dialog = $("#secret-modal");
+  if (dialog?.open) dialog.close();
+}
+
+function openSecretModal({ auto = false } = {}) {
+  const dialog = $("#secret-modal");
+  const card = $("#secret-card");
+  const art = $("#secret-art");
+  if (!dialog || !card || !art || !mission || !progress.approved(mission.id)) return;
+  if (secretTimer) { clearTimeout(secretTimer); secretTimer = null; }
+  if (experiment) experiment.secretShown = true;
+  if (dialog.open) return;
+  card.classList.remove("secret-reveal");
+  art.classList.remove("secret-reveal");
+  card.innerHTML = learningCard(mission);
+  const svg = card.querySelector("svg");
+  art.replaceChildren();
+  if (svg) art.append(svg);
+  void card.offsetWidth;
+  card.classList.add("secret-reveal");
+  art.classList.add("secret-reveal");
+  dialog.showModal();
+  $("#secret-modal-close")?.focus({ preventScroll: true });
+  if (auto) sound("sketch");
+}
+
+function scheduleSecretCard() {
+  if (!experiment || experiment.secretShown || experiment.stamping || secretTimer) return;
+  if (!mission || !progress.approved(mission.id)) return;
+  if (!experiment.record?.score) return;
+  secretTimer = setTimeout(() => {
+    secretTimer = null;
+    if (!experiment || experiment.secretShown || experiment.stamping) return;
+    openSecretModal({ auto: true });
+  }, 600);
+}
+
+$("#secret-modal-close").onclick = closeSecretModal;
+$("#secret-modal").addEventListener("cancel", event => event.preventDefault());
+
 function presentResultStamp() {
   const current = experiment;
   const stamp = $("#result-stamp");
   $("#result-details").open = false;
-  $("#result-learning").open = false;
-  if ($("#traffic-speed").value === "instant" || matchMedia("(prefers-reduced-motion: reduce)").matches) { render(); return; }
+  if ($("#traffic-speed").value === "instant" || matchMedia("(prefers-reduced-motion: reduce)").matches) { render(); scheduleSecretCard(); return; }
   current.stamping = true;
   stamp.dataset.state = analysisResult?.passed ? "success" : "failure";
   stamp.firstElementChild.textContent = analysisResult?.passed ? "설계 승인" : "설계 보류";
@@ -1112,7 +1148,7 @@ function presentResultStamp() {
     if (last !== undefined) elapsed += Math.min((now-last)/1000,.1);
     last = now;
     if (elapsed >= 1.05) {
-      stamp.hidden = true; current.stamping = false; render();
+      stamp.hidden = true; current.stamping = false; render(); scheduleSecretCard();
     } else current.stampHandle = requestAnimationFrame(tick);
   }
   current.stampHandle = requestAnimationFrame(tick);
@@ -1152,6 +1188,30 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
   if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
   else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
   session.flush().catch(() => {});
+  // Optional experimental registration must never interrupt local approval/save.
+  const provider = session.rankingProvider;
+  if (mission && record.score && frame.result.passed && provider?.submissionEnabled) {
+    const current = experiment;
+    const attempt = createRankingAttempt(provider, mission.id, design);
+    const panel = $("#ranking-submit-status");
+    const status = $("#ranking-submit-message");
+    const retry = $("#ranking-submit-retry");
+    const run = async () => {
+      if (experiment !== current || session.rankingProvider !== provider) return;
+      panel.hidden = false;
+      retry.hidden = true;
+      status.textContent = "공식 순위 등록 중…";
+      const result = await attempt.run();
+      if (experiment !== current || session.rankingProvider !== provider) return;
+      status.textContent = result.status === "ready" ? "공식 순위 확인 완료" :
+        result.status === "restricted" ? "순위 참여가 제한돼요. 학습 기록은 유지돼요." :
+        result.status === "rate-limited" ? "요청이 많아요. 잠시 후 다시 시도하세요." :
+        "순위 등록 실패 · 학습 기록은 유지돼요.";
+      retry.hidden = !["error", "rate-limited"].includes(result.status);
+    };
+    retry.onclick = run;
+    void run();
+  }
   presentResultStamp();
   if (playSound) {
     if (frame.result.passed) sound("approved");
@@ -1398,7 +1458,7 @@ installControls({
     experiment?.playback?.resume();
   },
 });
-const office = createOffice(progress, enter, () => session.state);
+const office = createOffice(progress, enter, () => session.state, {rankingProvider:session.rankingProvider});
 office.home();
 if(session.state.settings.grid===false) $("#toggle-grid").click();
 $("#traffic-speed").value=session.state.settings.speed ?? "1";

@@ -1,3 +1,5 @@
+import { serviceNotice } from "./bridge-api.js";
+import { suggestClassName } from "./class-name.js";
 import { MISSIONS } from "./missions.js";
 import { bridgePreview, scoreGraph } from "./growth-visuals.js";
 import { classRecord, findStudents, studentRecord } from "./teacher-stats.js";
@@ -45,17 +47,17 @@ function reasonChart(reasons) {
 function statusError(error,fallback) {
   return error?.status===401 || error?.status===403 || error?.code==="permission-denied"
     ? "교사 또는 수업 접근 권한을 확인할 수 없습니다."
-    : fallback;
+    : serviceNotice(error) || fallback;
 }
 
 export function openTeacherDashboard({request, readSave, isActive}) {
   if (!isActive() || document.querySelector("#teacher-dashboard")) return;
   const panel = document.createElement("dialog");
   panel.id = "teacher-dashboard";
-  panel.className = "teacher-dialog";
+  panel.className = "teacher-dialog teacher-page";
   panel.setAttribute("aria-labelledby","teacher-title");
   panel.innerHTML = `<header class="teacher-header"><h1 id="teacher-title">교사 대시보드</h1>
-    ${button("close","닫기")}</header>
+    ${button("close","게임으로 이동")}</header>
     <div class="teacher-toolbar"></div><nav class="teacher-nav" aria-label="대시보드 메뉴"></nav>
     <output class="teacher-status" aria-live="polite"></output>
     <div class="teacher-content"></div>`;
@@ -78,6 +80,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     reset.remove();
     panel.remove();
     document.removeEventListener("session-lock",close);
+    if (isActive()) document.dispatchEvent(new Event("teacher-dashboard-closed"));
   }
   panel.addEventListener("close",close);
   document.addEventListener("session-lock",close);
@@ -155,8 +158,8 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     target.innerHTML=`<table><thead><tr><th scope="col">닉네임</th>
       ${settings?'<th scope="col">관리</th>':'<th scope="col">완료 미션</th><th scope="col">도전</th><th scope="col">승인</th><th scope="col">보류</th>'}
       </tr></thead><tbody>${matches.map(student=>settings
-      ? `<tr><th scope="row">${escape(student.nickname)}</th><td>${button("reset","PIN 재설정",student.uid)}</td></tr>`
-      : `<tr><th scope="row">${button("student",escape(student.nickname),student.uid,"teacher-link")}</th>
+      ? `<tr><th scope="row">${escape((student.attendanceNumber == null ? "" : `${student.attendanceNumber}번 · `)+student.nickname)}</th><td>${button("reset","PIN 재설정",student.uid)}</td></tr>`
+      : `<tr><th scope="row">${button("student",escape((student.attendanceNumber == null ? "" : `${student.attendanceNumber}번 · `)+student.nickname),student.uid,"teacher-link")}</th>
         <td>${student.completed}/${MISSIONS.length}</td><td>${student.total}</td><td>${student.success}</td><td>${student.failure}</td></tr>`).join("")}</tbody></table>`;
   }
 
@@ -166,7 +169,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     const row=student.missions[studentMission];
     const graph=scoreGraph(row.history,row.best);
     content.innerHTML=`<div class="teacher-heading"><div>${button("student-back","← 학생 목록","","teacher-link")}
-      <h2 tabindex="-1">${escape(student.nickname)} · 성장 기록</h2></div>${button("reset","PIN 재설정",student.uid)}</div>
+      <h2 tabindex="-1">${escape((student.attendanceNumber == null ? "" : `${student.attendanceNumber}번 · `)+student.nickname)} · 성장 기록</h2></div>${button("reset","PIN 재설정",student.uid)}</div>
       <dl class="teacher-metrics">${metric("미션 완료",`${student.completed} / ${MISSIONS.length}`)}${metrics(student)}</dl>
       <h3>미션별 도전</h3>${attemptChart(student.missions,{selected:studentMission})}
       <section class="teacher-detail"><div class="teacher-heading"><h3>승인 기록 및 교량</h3>
@@ -182,7 +185,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
 
   function renderSettings(room) {
     content.innerHTML=`<h2>수업 설정</h2><form data-form="create" class="teacher-form teacher-create">
-      <label>새 수업 이름 <input name="name" maxlength="80" required></label><button class="teacher-primary">수업 생성</button></form>
+      <label>새 수업 이름 <input name="name" maxlength="80" value="${escape(suggestClassName(classes.map(room=>room.name)))}" required></label>${button("suggest-name","이름 추천")}<button class="teacher-primary">수업 생성</button></form>
       ${room?`<form data-form="update" class="teacher-form">
         <h3>수업 정보</h3><label>수업 이름 <input name="name" value="${escape(room.name)}" maxlength="80" required></label>
         <fieldset><legend>이용 설정</legend>
@@ -208,6 +211,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     try {
       const result=await request("listClasses");
       if (!stillCurrent(version)) return;
+      if (!Array.isArray(result.classes)) throw Error("Invalid class list");
       classes=result.classes;
       listState="ready";
       await selectClass(classes.find(room=>room.id===preferred)?.id ?? classes[0]?.id ?? "");
@@ -235,6 +239,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     try {
       const result=await request("listStudents",{classId:id});
       if (!stillCurrent(version)) return;
+      if (!Array.isArray(result.students)) throw Error("Invalid student list");
       roster=result.students;
       rosterState="ready";
       if (section==="settings") renderRoster();
@@ -326,7 +331,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     const student=roster.find(row=>row.uid===uid);
     if (!student || reset.open) return;
     const version=generation, id=classId;
-    reset.innerHTML=`<h2 id="teacher-reset-title">PIN 재설정</h2><p><b>${escape(student.nickname)}</b> 학생의 코드를 발급할까요?</p>
+    reset.innerHTML=`<h2 id="teacher-reset-title">PIN 재설정</h2><p><b>${escape((student.attendanceNumber == null ? "" : `${student.attendanceNumber}번 · `)+student.nickname)}</b> 학생의 코드를 발급할까요?</p>
       <p>발급 즉시 기존 PIN과 학생 세션이 무효화됩니다. 학습 기록은 유지됩니다.</p>
       <div class="teacher-reset-result"></div><output aria-live="polite"></output>
       <div class="teacher-reset-actions">${button("issue","재설정 코드 발급","","teacher-primary")}${button("reset-close","닫기")}</div>`;
@@ -366,6 +371,11 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     const {action,value}=control.dataset;
     if (action==="close") {panel.close();return;}
     if (busy) return;
+    if (action==="suggest-name") {
+      const input=content.querySelector('[data-form="create"] input[name="name"]');
+      if (input) {input.value=suggestClassName([...classes.map(room=>room.name),input.value]);input.focus();}
+      return;
+    }
     if (action==="refresh") loadClasses();
     else if (action==="copy-class" && currentClass()) clipboard(currentClass().code,status);
     else if (action==="reset") showReset(value);
