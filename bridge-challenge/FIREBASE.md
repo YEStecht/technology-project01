@@ -54,7 +54,7 @@ firebase emulators:exec --only auth,firestore --project demo-bridge-challenge "n
 
 `chapters`는 `chapter1`, `chapter2`, `chapter3`의 불리언 설정이다. 학생은 수업에서 개방한 챕터 안에서 기존 미션 순서와 해금 조건을 따른다. 자유 설계는 챕터 완료와 교사의 허용을 모두 요구한다. 챕터 2와 3은 설정을 저장하며 구현된 화면이 생기면 연결한다.
 
-PIN 초기화는 기존 PIN과 세션을 무효화하고 15분 동안 한 번 사용할 수 있는 코드를 발급한다. 재발급하면 직전 코드는 무효화된다. 발급한 교사는 대상 학생에게만 코드를 전달한다. 학생은 ‘다시 입장’의 ‘PIN 재설정’에서 코드와 새 PIN을 입력한다. PIN과 재설정 코드는 각각 계정당 15분에 6회, 하루에 20회 시도할 수 있다. 수업코드 추측을 포함한 전체 학생 인증에는 별도 네트워크 제한이 적용된다.
+PIN 초기화는 기존 PIN과 세션을 무효화하고 15분 동안 한 번 사용할 수 있는 코드를 발급한다. 재발급하면 직전 코드는 무효화된다. 발급한 교사는 대상 학생에게만 코드를 전달한다. 학생은 ‘다시 입장’의 ‘PIN 재설정’에서 코드와 새 PIN을 입력한다. PIN 로그인과 재설정 코드에는 각각 계정당 15분에 6회, 하루에 20회 제한을 적용한다. 로그인은 검증 전에 횟수를 예약하고 PIN·수업·출석번호·세션 버전 확인에 성공하면 같은 집계 구간에서 해당 1회만 돌려준다. 이전 실패와 진행 중인 다른 요청은 유지한다. 한도에 도달하면 해당 구간이 만료될 때까지 정상 로그인도 제한된다. 네트워크별 한도는 성공을 포함해 10분에 180회, 하루에 1,000회다.
 
 교사 시연은 같은 Google UID의 `users/<uid>/saves/teacher-demo`에 보관한다. 학생 조회에는 서버가 등록한 해당 수업 학생만 들어간다. 일반 Google 사용자와 Google에 연결했던 기존 계정은 기존 `chapter1` 저장본을 계속 사용한다.
 
@@ -91,4 +91,27 @@ node test-support/verify-missions.js
 npm run build
 firebase emulators:exec --only auth --project demo-bridge-challenge "node --test test-support/firebase-auth.test.js"
 firebase emulators:exec --only firestore --project demo-bridge-challenge "npm run test:rules && node --test test-support/class-accounts.test.js"
+```
+
+## Firebase CLI의 Firestore 다운로드가 차단되는 경우
+
+Google Cloud SDK의 공식 `cloud-firestore-emulator` 구성요소도 사용할 수 있다. P1-B에서는 [Google 배포 목록](https://dl.google.com/dl/cloudsdk/channels/rapid/components-2.json)의 구성요소 버전 1.23.0과 압축 파일 SHA-256을 확인한 뒤 Java 25로 실행했다. Firebase CLI용 JAR과 실행 방식이 다르다.
+
+게임 디렉터리에서 아래 세 블록을 별도 터미널에 실행한다. 첫 번째 터미널에서 `FIRESTORE_JAR`은 해당 SDK의 `platform/cloud-firestore-emulator/cloud-firestore-emulator.jar` 절대 경로로 설정한다. 실서비스 프로젝트 연결과 브라우저 기본 설정을 사용하지 않는다.
+
+```bash
+java -Duser.language=en -cp "${FIRESTORE_JAR:?}" com.google.cloud.datastore.emulator.firestore.CloudFirestore \
+  --host 127.0.0.1 --port 18088 --project_id demo-bridge-challenge --rules firestore.rules
+```
+
+```bash
+firebase emulators:start --only auth --project demo-bridge-challenge
+```
+
+```bash
+export FIRESTORE_EMULATOR_HOST=127.0.0.1:18088
+export FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
+export GCLOUD_PROJECT=demo-bridge-challenge
+npm run test:rules
+node --test --test-isolation=none test-support/firebase-auth.test.js test-support/class-accounts.test.js
 ```

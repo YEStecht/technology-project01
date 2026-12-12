@@ -57,3 +57,10 @@ Google·익명 인증, UID별 진행·작품·설정 저장, 세션 잠금과 �
 - 저장 전 Undo로 서버 상태에 돌아오면 현재 탭과 저장 슬롯의 임시 백업만 정리한다. 저장 중 편집과 Undo는 후속 저장을 위해 보존하고, 앞선 저장이 성공하면 백업의 기준 revision도 갱신한다.
 - 저장 회귀 10건을 추가해 npm test 215건 통과. 승인 19건과 실패 6건의 출력은 수정 전 a42d9b2와 일치했다. Vite 빌드와 diff 공백 검사 통과.
 - Firestore Emulator 공식 파일 다운로드가 HTTP 403으로 차단되어 실제 규칙 및 트랜잭션 검증은 남아 있다. 인증 정책과 백업 파일 복원 범위는 변경하지 않았다.
+
+## P1-B 학생 인증 및 Firebase 통합 검증 · 2026-12-12
+
+- 정상 학생 로그인 21회 반복, 동시 요청, 출석번호 오류, 단기·일일 제한과 미등록 닉네임 응답을 검증했다. 기존 인증 시도 기록은 소급 초기화하지 않는다.
+- npm test 220건, Vite 빌드 및 git diff --check 통과. 승인 19건·실패 6건의 전체 출력이 e59742c와 일치했다.
+- Firebase CLI 기본 JAR 다운로드는 HTTP 403이었다. 공식 Google Cloud SDK Firestore Emulator 1.23.0과 Java 25를 사용해 demo-bridge-challenge에서 규칙 8건을 두 번 연속 통과했다. Auth Emulator와 Firestore Emulator를 함께 사용한 수업 관리 17건·인증 1건도 통과했다. 수업 관리 테스트는 실제 Firestore 트랜잭션과 모의 토큰 발급기를 쓴다.
+- 별도 Chromium 검증에서 로컬 수업 API와 Auth·Firestore Emulator에 연결해 등록, 동일 UID 재입장, 두 세션 충돌, 로그아웃, 45분 경과 모의, 통신 차단 중 잠금과 백업 복구, 에디터 Undo·Redo 및 PIN 재설정 후 기존 세션 잠금을 확인했다. 운영 서비스, 실제 Google 로그인 팝업과 배포된 함수는 검증하지 않았다. 공식 순위 등록 제한은 유지한다.

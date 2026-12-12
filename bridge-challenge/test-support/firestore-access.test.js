@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {before,after,test} from "node:test";
 import {initializeTestEnvironment,assertSucceeds,assertFails} from "@firebase/rules-unit-testing";
-import {doc,setDoc,getDoc,updateDoc,getDocs,collection} from "firebase/firestore";
+import {doc,setDoc,getDoc,deleteDoc,updateDoc,getDocs,collection} from "firebase/firestore";
 
 let env;
 const db=(uid,provider="custom",version=1)=>env.authenticatedContext(uid,{
@@ -20,6 +20,12 @@ async function seed(values) {
 before(async()=>{
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw Error("Firestore emulator required");
   env=await initializeTestEnvironment({projectId:"demo-bridge-challenge",firestore:{rules:await readFile(new URL("../firestore.rules",import.meta.url),"utf8")}});
+  // Re-running against a warm emulator must exercise create, not update.
+  // Only reset the synthetic documents created by the tests below.
+  await env.withSecurityRulesDisabled(context=>Promise.all([
+    "users/solo", "users/solo/saves/chapter1", "users/t1", "users/t1/saves/teacher-demo",
+    "users/relogin/saves/chapter1", "users/slots/saves/chapter1", "users/slots/saves/teacher-demo"
+  ].map(path=>deleteDoc(doc(context.firestore(),path)))));
   await seed({
     "teachers/t1":{}, "teachers/t2":{},
     "bridgeClasses/alpha":{teacherUid:"t1"}, "bridgeClasses/beta":{teacherUid:"t2"},
@@ -112,4 +118,31 @@ test("a stale profile never authorizes teacher reads for a student of another cl
   await seed({"users/moved":{...profile("alpha"),accountType:"student"},
     "bridgeStudentAccess/moved":{classId:"beta",version:1},"users/moved/saves/chapter1":save});
   await assertFails(getDoc(doc(db("t1","google.com"),"users/moved/saves/chapter1")));
+});
+
+test("PIN version change blocks old session reads and writes but preserves the new session's save",async()=>{
+  const path="users/relogin/saves/chapter1", access="bridgeStudentAccess/relogin";
+  await seed({"users/relogin":{...profile("alpha"),accountType:"student"},
+    [access]:{classId:"alpha",version:1}});
+  const old=doc(db("relogin"),path);
+  await assertSucceeds(setDoc(old,save));
+  await seed({[access]:{classId:"alpha",version:2}});
+  await assertFails(getDoc(old));
+  await assertFails(updateDoc(old,{revision:2}));
+  const fresh=doc(db("relogin","custom",2),path);
+  assert.deepEqual((await assertSucceeds(getDoc(fresh))).data(),save);
+  await assertSucceeds(updateDoc(fresh,{revision:2}));
+});
+
+test("teacher personal and demonstration slots advance independently",async()=>{
+  const teacher=db("slots","google.com");
+  await seed({"teachers/slots":{},"users/slots":profile(null,true)});
+  const personal=doc(teacher,"users/slots/saves/chapter1");
+  const demo=doc(teacher,"users/slots/saves/teacher-demo");
+  await assertSucceeds(setDoc(personal,save));
+  await assertSucceeds(setDoc(demo,save));
+  await assertSucceeds(updateDoc(demo,{revision:2,json:'{"demo":true}'}));
+  assert.deepEqual((await getDoc(personal)).data(),save);
+  assert.equal((await getDoc(demo)).data().revision,2);
+  await assertFails(updateDoc(doc(db("t1","google.com"),demo.path),{revision:3}));
 });

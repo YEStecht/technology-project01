@@ -241,3 +241,56 @@ test("stale group membership does not reveal a moved student's roster entry",asy
   await db.doc(`bridgeStudentAccess/${uid}`).set({classId:b.id,version:2});
   assert.deepEqual((await manage("listStudents",{classId:a.id})).students,[]);
 });
+
+test("successful logins keep the same UID without using either PIN failure budget",async t=>{
+  const {db,register,student}=await fixture(t);
+  const account=await register();
+  for (let i=0;i<21;i++) {
+    assert.deepEqual(JSON.parse((await student("login")).customToken),account);
+  }
+  const record=(await db.doc(`bridgeAttempts/pin-${account.uid}`).get()).data();
+  assert.deepEqual(record.counters.map(c=>c.count),[0,0]);
+});
+
+test("a success refunds only itself alongside concurrent failures and wrong attendance",async t=>{
+  const {db,student,register}=await fixture(t);
+  const {uid}=await register();
+  await assert.rejects(student("login",{attendanceNumber:"2"}),signInError);
+  const bad=()=>student("login",{pin:"0".repeat(6)});
+  await Promise.all([student("login"),assert.rejects(bad(),signInError),assert.rejects(bad(),signInError)]);
+  const record=(await db.doc(`bridgeAttempts/pin-${uid}`).get()).data();
+  assert.deepEqual(record.counters.map(c=>c.count),[3,3]);
+  for(let i=0;i<3;i++) await assert.rejects(bad(),signInError);
+  await assert.rejects(student("login"),rateError);
+});
+
+test("only one concurrent attempt can reserve the final PIN slot",async t=>{
+  const {register,student}=await fixture(t);
+  await register();
+  const bad=()=>student("login",{pin:"0".repeat(6)});
+  for(let i=0;i<5;i++) await assert.rejects(bad(),signInError);
+  const results=await Promise.allSettled([bad(),bad(),bad()]);
+  assert.deepEqual(results.map(r=>r.reason?.status).sort(),[401,429,429]);
+  await assert.rejects(student("login"),rateError);
+});
+
+test("daily PIN failures survive short window rollover and successful login",async t=>{
+  const {db,student,register,advance}=await fixture(t);
+  const {uid}=await register();
+  // Start with an existing pre-upgrade counter, with one daily slot left.
+  const until=Date.now()+86400000;
+  await db.doc(`bridgeAttempts/pin-${uid}`).set({counters:[{until:0,count:6},{until,count:19}]});
+  await student("login");
+  await assert.rejects(student("login",{pin:"0".repeat(6)}),signInError);
+  advance(16*60000);
+  await assert.rejects(student("login"),rateError);
+  advance(86400000);
+  assert.equal(JSON.parse((await student("login")).customToken).uid,uid);
+});
+
+test("unknown login nicknames get the same failure and throttle responses",async t=>{
+  const {student}=await fixture(t);
+  const unknown=()=>student("login",{nickname:"Unregistered"});
+  for(let i=0;i<6;i++) await assert.rejects(unknown(),signInError);
+  await assert.rejects(unknown(),rateError);
+});

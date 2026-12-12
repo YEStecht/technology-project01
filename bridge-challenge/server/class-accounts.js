@@ -64,17 +64,22 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     return { salt, hash: await pinHash(pin, salt) };
   }
 
-  async function reserve(ref, windows) {
-    await db.runTransaction(async tx => {
+  async function reserve(ref, windows, refundable = false) {
+    return db.runTransaction(async tx => {
       const current = (await tx.get(ref)).data() ?? {};
       const time = now();
       const counters = windows.map(([duration, maximum], index) => {
         const saved = current.counters?.[index];
-        const counter = saved?.until > time ? saved : { until: time + duration, count: 0 };
+        const counter = saved?.until > time && saved.count > 0 ? saved : { until: time + duration, count: 0 };
         requireValue(counter.count < maximum, 429, "rate-limit");
         return { until: counter.until, count: counter.count + 1 };
       });
-      tx.set(ref, { counters, expiresAt: new Date(Math.max(...counters.map(counter => counter.until))) });
+      // A PIN reset deletes the document. Never refund into a replacement
+      // document, even when both windows started in the same millisecond.
+      const record = { counters, expiresAt: new Date(Math.max(...counters.map(counter => counter.until))) };
+      if (refundable) record.generation = current.generation ?? randomUUID();
+      tx.set(ref, record);
+      return record;
     });
   }
 
@@ -132,9 +137,17 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
       return token(uid, 1);
     }
 
+    const limits = [[15 * minute, 6], [day, 20]];
+    if (!existingUid && action === "login") {
+      // Match the failure and throttling responses for unknown nicknames.
+      const missing = digest("missing", classId + ":" + nameKey);
+      await reserve(db.doc(`bridgeAttempts/missing-${missing}`), limits);
+      await pinHash(input.pin, missing.slice(0,32));
+    }
     requireValue(existingUid, 401, "invalid-credentials");
     const attemptType = action === "redeemPinReset" ? "reset" : "pin";
-    await reserve(db.doc(`bridgeAttempts/${attemptType}-${existingUid}`), [[15 * minute, 6], [day, 20]]);
+    const attemptRef = db.doc(`bridgeAttempts/${attemptType}-${existingUid}`);
+    const reservation = await reserve(attemptRef, limits, action === "login");
     const secretRef = db.doc(`bridgeStudentSecrets/${existingUid}`);
     const studentRef = db.doc(`bridgeStudentAccess/${existingUid}`);
     const studentAccess = (await studentRef.get()).data();
@@ -158,7 +171,16 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
         await validateClass(tx);
         const current = (await tx.get(studentRef)).data();
         requireValue(current?.classId === classId && current.version === studentAccess.version, 401, "invalid-credentials");
+        const attempts = (await tx.get(attemptRef)).data();
         await bindAttendance(tx);
+        // Reserve before hashing, refund exactly this login in the same
+        // transaction as attendance validation. Other attempts remain charged.
+        if (attempts?.generation === reservation.generation) {
+          const counters = attempts.counters.map((counter, i) =>
+            counter.until === reservation.counters[i].until && counter.count > 0
+              ? { ...counter, count: counter.count - 1 } : counter);
+          tx.update(attemptRef, { counters });
+        }
       });
       return token(existingUid, studentAccess.version);
     }
