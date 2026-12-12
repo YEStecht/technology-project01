@@ -183,14 +183,14 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 }
 .research-copy {
   min-width:0; color:#493521; word-break:keep-all; overflow-wrap:anywhere;
-  font:400 clamp(18px,min(2.55vw,3.6dvh),26px)/1.39 "Kyobo Handwriting 2020",sans-serif;
+  font:400 clamp(18px,min(2.55vw,3.6dvh),24px)/1.75 "Kyobo Handwriting 2020",sans-serif;
 }
 .research-copy h2,.research-copy h3 {
-  margin:0; color:inherit; text-wrap:balance; font:700 1.24em/1.22 "Kyobo Handwriting 2020",sans-serif;
+  margin:0; color:inherit; text-wrap:balance; font:700 1.64em/1.16 "Kyobo Handwriting 2020",sans-serif;
 }
-.research-copy h3 { display:flex; align-items:center; gap:.28em; margin-top:.75em; font-size:1.08em; }
+.research-copy h3 { display:flex; align-items:center; gap:.28em; margin-top:1em; font-size:1.14em; color:#852d25; }
 .research-copy h3 svg { width:1.1em; height:1.1em; margin:0; }
-.research-copy p { margin:.38em 0 0; text-wrap:pretty; line-height:inherit; }
+.research-copy p { margin:.51em 0 0; text-wrap:pretty; line-height:inherit; }
 .research-copy mark {
   color:inherit; font-weight:700; background:linear-gradient(178deg,transparent 55%,#ffdf4580 58% 86%,transparent 90%);
   -webkit-box-decoration-break:clone; box-decoration-break:clone;
@@ -218,13 +218,13 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
   .secret-page { padding:12px 16px; }
   #secret-art { padding-right:24px; }
   .secret-page-right { padding-left:24px; gap:6px; }
-  .research-copy { font-size:clamp(16px,min(2.5vw,5dvh),22px); line-height:1.21; }
-  .research-copy h3 { margin-top:.42em; }
-  .research-copy p { margin-top:.23em; }
+  .research-copy { font-size:clamp(15px,min(2.3vw,4.62dvh),20px); line-height:1.52; }
+  .research-copy h3 { margin-top:.54em; }
+  .research-copy p { margin-top:.31em; }
   @media(max-height:350px) {
     .secret-page { padding:7px 10px; }
     .secret-page-right { padding-left:13px; gap:2px; }
-    .research-copy { font-size:15px; }
+    .research-copy { font-size:14px; }
   }
   #secret-modal-close { min-height:36px; padding:5px 22px; font-size:15px; }
 }

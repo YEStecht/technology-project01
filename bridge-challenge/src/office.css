@@ -725,7 +725,7 @@ body.guide-open .game-nav { display:none !important; }
 .captain-edge { visibility:hidden; clip-path:inset(0 80% 0 0); }
 .portrait-frame:has([data-pose="talk"]) .captain-edge { visibility:visible; }
 .portrait-frame svg + .portrait { filter:url(#mayor-edge); }
-#office-flow .research-copy p { margin:.3em 0 0; line-height:inherit; }
+#office-flow .research-copy p { margin:.41em 0 0; line-height:inherit; }
 @media (orientation:landscape) and (max-height:520px) {
   /* Keep the return action under the sketch on short screens. */
   #office-frame #office-flow[data-screen="secret"] { padding:4px; }
@@ -737,5 +737,5 @@ body.guide-open .game-nav { display:none !important; }
   #office-flow[data-screen="secret"] .gallery-paper { padding:0; }
   .secret-note { padding:7px 10px; }
   #office-flow .secret-note > svg { max-height:calc(100dvh - 125px); margin-bottom:36px; }
-  #office-flow .research-copy p { margin-top:.23em; }
+  #office-flow .research-copy p { margin-top:.31em; }
 }
