@@ -191,7 +191,10 @@ body { height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); grid-
 .research-copy h3 { display:flex; align-items:center; gap:.28em; margin-top:1em; font-size:1.14em; color:#852d25; }
 .research-copy h3 svg { width:1.1em; height:1.1em; margin:0; }
 .research-copy p { margin:.51em 0 0; text-wrap:pretty; line-height:inherit; }
+.research-copy h2 { -webkit-text-stroke:clamp(.5px,.023em,.8px) currentColor; }
+.research-copy h3 { -webkit-text-stroke:clamp(.4px,.027em,.6px) currentColor; }
 .research-copy mark {
+  -webkit-text-stroke:clamp(.3px,.022em,.5px) currentColor;
   color:inherit; font-weight:700; background:linear-gradient(178deg,transparent 55%,#ffdf4580 58% 86%,transparent 90%);
   -webkit-box-decoration-break:clone; box-decoration-break:clone;
 }

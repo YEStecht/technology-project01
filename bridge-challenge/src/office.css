@@ -722,9 +722,28 @@ body.guide-open .game-nav { display:none !important; }
 #office-flow .speech { display:grid; align-items:center; }
 .speech::before,.speech span { grid-area:1/1; }
 .speech::before { content:attr(data-full); visibility:hidden; }
-.captain-edge { visibility:hidden; clip-path:inset(0 80% 0 0); }
-.portrait-frame:has([data-pose="talk"]) .captain-edge { visibility:visible; }
-.portrait-frame svg + .portrait { filter:url(#mayor-edge); }
+/* Percentages refer to the unscaled 480 × 640 artwork. The idle edge
+   sits behind the active pose, including the captain's raised arm. */
+.pose-edge { visibility:hidden; }
+.portrait-frame:has(.pose-edge) .portrait { z-index:1; }
+[data-npc="3"] [data-pose]:not([data-pose="idle"]) + .pose-edge {
+  visibility:visible; clip-path:polygon(0 0,100% 0,100% 11%,12% 11%,12% 79%,11% 79%,8.75% 76%,0 76%);
+}
+[data-npc="3"] [data-pose="talk"] + .pose-edge,
+[data-npc="3"] [data-pose="blink"] + .pose-edge { clip-path:inset(0 88% 0 0); }
+/* Isolated fragments on the right of the two acceptance PNGs. */
+[data-npc="3"] [data-pose="happy"] { clip-path:polygon(0 0,100% 0,100% 33%,89% 33%,89% 47%,100% 47%,100% 100%,0 100%); }
+[data-npc="4"] [data-pose="happy"] { clip-path:polygon(0 0,100% 0,100% 49%,89% 49%,89% 64%,100% 64%,100% 100%,0 100%); }
+[data-npc="7"] [data-pose="talk"] + .pose-edge { visibility:visible; clip-path:inset(0 80% 0 0); }
+[data-npc="7"] [data-pose="blink"] + .pose-edge { visibility:visible; clip-path:inset(0 86% 0 0); }
+[data-npc="7"] [data-pose="happy"] + .pose-edge {
+  visibility:visible; clip-path:polygon(0 0,100% 0,100% 24%,14% 24%,14% 98%,0 98%);
+}
+/* Keep the complete anchor emblem and the idle baseline after alignment. */
+[data-npc="7"] [data-pose="happy"] { clip-path:inset(18.5% 0 6.4% 0); }
+[data-npc="8"] [data-pose="happy"] + .pose-edge { visibility:visible; clip-path:inset(0 0 85% 0); }
+[data-npc="8"] [data-pose="happy"] { clip-path:inset(0 0 6.1% 0); }
+[data-npc="8"] img { filter:url(#mayor-edge); }
 #office-flow .research-copy p { margin:.41em 0 0; line-height:inherit; }
 @media (orientation:landscape) and (max-height:520px) {
   /* Keep the return action under the sketch on short screens. */

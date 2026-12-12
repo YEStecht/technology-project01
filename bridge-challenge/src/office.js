@@ -847,17 +847,19 @@ export function createOffice(progress, enter, getState, options = {}) {
       [[71,0],[12,0],[12,27]], [[2,-1],[-2,-1],[9,25]],
     ][m.order-1];
     const offsets = {idle:[0,0],talk,blink,happy};
-    // The talk PNG ends abruptly at x=22 on the left. Keep the corresponding
-    // idle strip behind it (22 + 71 = 93), leaving the moving hand unobstructed.
-    const edge = m.order === 7 ? `<img class="captain-edge" src="${frame("idle")}" alt="">` : "";
+    // Reuse only the missing edges from the aligned idle pose. Keep the
+    // moving arms and the expression from the active frame.
+    const edge = [3,7,8].includes(m.order) ? `<img class="pose-edge" src="${frame("idle")}" alt="">` : "";
     // Only the mayor has an opaque pale fringe. Keep dark pixels and the
     // interior, suppressing light pixels on the outermost edge at display time.
     const trim = m.order === 8 ? `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
-      <filter id="mayor-edge" color-interpolation-filters="sRGB">
-        <feMorphology in="SourceAlpha" operator="erode" radius="1" result="inside"/>
+      <filter id="mayor-edge" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
+        <feMorphology in="SourceAlpha" operator="erode" radius=".008 .006" result="inside"/>
         <feColorMatrix in="SourceGraphic" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -2 -2 -2 3 0" result="dark"/>
         <feComposite in="dark" in2="inside" operator="over" result="keep"/>
-        <feComposite in="SourceGraphic" in2="keep" operator="in"/>
+        <feMorphology in="inside" operator="dilate" radius=".006 .0045" result="connected"/>
+        <feComposite in="keep" in2="connected" operator="in" result="outline"/>
+        <feComposite in="SourceGraphic" in2="outline" operator="in"/>
       </filter></svg>` : "";
     const frames = {};
     function showPose(pose) {
@@ -889,7 +891,7 @@ export function createOffice(progress, enter, getState, options = {}) {
       timer = setTimeout(()=>tools(m),450);
     }};
     page("commission", `<div class="commission"><aside><button class="speech" data-full="${m.background}" data-action="skip" aria-label="${m.background} · 대화 바로 보기"><span></span></button>
-      <span class="portrait-frame">${trim}${edge}<img class="portrait" width="480" height="640" src="${frame("idle")}" alt="${sender}"></span><strong>${sender}</strong></aside>
+      <span class="portrait-frame" data-npc="${m.order}">${trim}<img class="portrait" width="480" height="640" src="${frame("idle")}" alt="${sender}">${edge}</span><strong>${sender}</strong></aside>
       <article class="desk-paper contract"><header><small>건설 의뢰서 <b>№ ${key.slice(-2)}</b></small><h1>${m.title}</h1>
       <div class="address">발신　${sender}　·　수신　교량 설계 사무소</div></header>
       <p class="request-text">${m.request}</p>

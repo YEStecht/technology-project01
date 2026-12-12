@@ -89,8 +89,8 @@ function sketch(order, pull, push) {
         label(180,125,"수평 추력",push)+label(180,164,"타이드 아치 · 리브 압축",push)+
         arch(254)+line("M120 198V254M180 179V254M240 198V254",pull,3)+
         line("M60 254H300",pull,6)+bearings(60,300,254)+
-        arrow(64,244,110,244,pull)+arrow(296,244,250,244,pull)+
-        label(180,284,"도로 높이의 타이 · 인장",pull);
+        arrow(110,244,64,244,pull)+arrow(250,244,296,244,pull)+
+        label(180,284,"타이 부재에 작용하는 인장력",pull);
     case 7:
       return label(180,24,"케이블 인장",pull)+line("M20 161H340",ink,6)+
         line("M100 48V235M260 48V235",push,8)+line("M80 235h40v12H80ZM240 235h40v12h-40Z")+
