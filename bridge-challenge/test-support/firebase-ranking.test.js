@@ -86,7 +86,19 @@ test("demo-only ranking through the function, Auth and Firestore",async t=>{
     }
     assert.equal((await own(b)).rank,first.rank);
     assert.ok((await own(g)).rank>first.rank);
+    const hall=await call(b,"hallOfFame");
+    assert.equal(hall.viewerApproved,true);
+    assert.ok(hall.works.some(w=>w.artworkId===art.artworkId));
+    const before=(await call(b,"highScores")).entries;
+    const index=before.findIndex(e=>e.artworkId===art.artworkId);
+    assert.ok(index>=0);
     await call(a,"consent",{consent:false});
+    const after=(await call(b,"highScores")).entries;
+    assert.deepEqual(after,before.map((e,i)=>i===index ?
+      {...e,nickname:"",artworkAvailable:false,artworkId:null} : e));
+    assert.deepEqual(await own(a),first);
+    assert.ok(!(await call(b,"hallOfFame")).works.some(w=>w.artworkId===art.artworkId));
+    assert.equal((await call(a,"artwork",art)).status,"ready");
     assert.equal((await call(b,"artwork",art)).status,"restricted");
   });
   await t.test("failed bridge cannot unlock next mission, new best resets consent",async()=>{

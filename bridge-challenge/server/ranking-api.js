@@ -22,6 +22,6 @@ export function createRankingApi(deps) {
     }
     const result = await store.list(identity,input.missionId);
     if (input.action === 'highScores') return {status:result.entries.length?'ready':'empty',entries:result.entries,ownRecord:result.ownRecord};
-    return {status:result.works.length?'ready':'empty',works:result.works};
+    return {status:result.works.length?'ready':'empty',works:result.works,viewerApproved:!!result.ownRecord};
   };
 }

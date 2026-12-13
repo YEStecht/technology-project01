@@ -48,8 +48,10 @@ test("replay, duplicate submission, approval gate, publication and withdrawal",a
   await call("alice","consent",consent);
   assert.equal((await call("bob","artwork",art)).status,"restricted");
   assert.equal((await call("bob","hallOfFame")).works[0].artworkId,null);
+  assert.equal((await call("bob","hallOfFame")).viewerApproved,false);
   await submit("bob");
   const hall=await call("bob","hallOfFame");
+  assert.equal(hall.viewerApproved,true);
   assert.equal(hall.works[0].nickname,"ALICE");
   assert.equal(hall.works[0].artworkId,art.artworkId);
   const result=await call("bob","artwork",art);

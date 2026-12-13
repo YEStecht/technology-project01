@@ -357,7 +357,7 @@ export function createOffice(progress, enter, getState, options = {}) {
   function normalizeRankEntry(entry) {
     return {
       rank: rankNumber(entry?.rank),
-      nickname: rankNickname(entry?.nickname),
+      nickname: entry?.nickname === "" ? "익명" : rankNickname(entry?.nickname),
       score: rankScore(entry?.score),
       artworkAvailable: entry?.artworkAvailable === true,
       artworkId: typeof entry?.artworkId === "string" && entry.artworkId ? entry.artworkId : null,
@@ -380,7 +380,7 @@ export function createOffice(progress, enter, getState, options = {}) {
       ? ""
       : entry.artworkAvailable && entry.artworkId
         ? `<span class="rank-art is-open">${canView ? "감상 ›" : "감상"}</span>`
-        : '<span class="rank-art is-none">작품 없음</span>';
+        : '<span class="rank-art is-none">비공개</span>';
     const score = entry.score == null
       ? '<span class="rank-score">—</span>'
       : `<span class="rank-score"><span data-score="${entry.score}">0</span><small>점</small></span>`;
@@ -461,14 +461,30 @@ export function createOffice(progress, enter, getState, options = {}) {
         const button = document.createElement("button");
         button.type = "button";
         const record = result.ownRecord;
-        button.textContent = record.consent ? "작품 공개 철회" : "작품 공개 동의";
+        let shared = record.consent;
+        function showConsent() {
+          button.disabled = false;
+          button.textContent = shared ? "작품 공개 철회" : "작품 공개 동의";
+          own.querySelector(".rank-own-copy span").textContent = shared
+            ? "작품 공개 중 · 철회해도 순위 유지" : "작품 비공개 · 순위 유지";
+        }
+        showConsent();
         button.onclick = async () => {
-          if (!record.consent && !confirm("최고 기록의 닉네임과 설계를 공개할까요? 동의하지 않아도 불이익은 없어요.")) return;
-          const query = {missionId:rankingState.missionId,schoolYear:rankingState.year,expectedScore:record.score,consent:!record.consent};
+          if (!shared && !confirm("최고 기록의 닉네임과 설계를 공개할까요? 동의하지 않아도 불이익은 없어요.")) return;
+          const query = {missionId:rankingState.missionId,schoolYear:rankingState.year,expectedScore:record.score,consent:!shared};
           button.disabled = true;
           const response = await rankingProvider.consent(query);
-          if (!button.isConnected) return;
-          if (response.status === "ready") loadRanking();
+          if (!button.isConnected) {
+            // Switching tabs during a write can leave a pre-write exhibition on screen.
+            if (response.status === "ready" && root.dataset.screen === "ranking" &&
+                rankingState.missionId === query.missionId && rankingState.year === query.schoolYear) loadRanking();
+            return;
+          }
+          if (response.status === "ready") {
+            // Sharing changes neither the owner's access nor the official score.
+            shared = query.consent;
+            showConsent();
+          }
           else { button.disabled = false; button.textContent = "처리 실패 · 다시 시도"; }
         };
         own.append(button);
@@ -533,11 +549,19 @@ export function createOffice(progress, enter, getState, options = {}) {
     if (!works.length || !mission) {
       body.innerHTML = rankStateMarkup({
         icon: "—", title: "아직 전시된 작품이 없어요.",
-        text: "이 학년도와 미션의 작품이 등록되면 이곳에 전시돼요.",
+        text: "순위 경쟁에서 공개에 동의한 작품 중 미션별 상위 3개를 전시해요.",
       });
       return;
     }
     const approved = progress.approved(mission.id);
+    if (approved && result.viewerApproved === false) {
+      body.innerHTML = rankStateMarkup({
+        icon: "🔒", title: "이 미션의 승인작을 먼저 순위에 등록해 주세요.",
+        text: "내 작품을 공개하지 않아도 전시 작품을 감상할 수 있어요.",
+        button: '<button type="button" data-action="tab-high">순위 경쟁으로</button>',
+      });
+      return;
+    }
     body.innerHTML = `<ol class="rank-list" aria-label="${escapeText(mission.title)} 명예의 전당 작품">${works.map((entry, index) => rankRowMarkup(entry, index, mission, approved)).join("")}</ol>`;
     animateRankScores();
   }
