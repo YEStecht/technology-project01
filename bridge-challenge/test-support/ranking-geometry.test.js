@@ -44,3 +44,19 @@ test('rejects locked tools, overlapping materials, missing cuts and fake tower h
   tower.members.find(x=>x.type==='tower').unsupportedLength=40;
   assert.equal(rankingGeometry(tower,MISSIONS[6].id),false);
 });
+
+test('rejects shortened split strokes and rock restraints without a bearing',async()=>{
+  const {addDesignMember}=await import('../src/bridge-model.js');
+  const m=MISSIONS[7];
+  const design=buildFixture(m,{contest:'girder'});
+  const cut=design.members.find(member=>design.members.some(other=>other!==member &&
+    member.sourceMemberId===other.sourceMemberId));
+  assert.ok(cut);
+  const endpoints=[cut.startNodeId,cut.endNodeId].map(id=>design.nodes.find(n=>n.id===id));
+  cut.unsupportedLength=Math.hypot(endpoints[0].x-endpoints[1].x,endpoints[0].y-endpoints[1].y);
+  assert.equal(rankingGeometry(design,m.id),false);
+  const linked=addDesignMember(buildFixture(m,{contest:'girder'}),m.supports[0],m.archSeats[0],{snap:false}).design;
+  assert.equal(rankingGeometry(linked,m.id),true);
+  linked.nodes.find(n=>n.x===200 && n.y===400).restraints={x:true,y:true};
+  assert.equal(rankingGeometry(linked,m.id),false);
+});

@@ -54,7 +54,7 @@ function mesh(design, mission, derived) {
         tops.has(p.topNodeId) || !near(p.height,p.ground.y-byId.get(p.topNodeId).y)) return false;
     tops.add(p.topNodeId);
   }
-  const segments=[], arches=new Map(), towers=new Map();
+  const segments=[], arches=new Map(), towers=new Map(), strokes=new Map();
   for (const m of members) {
     const a=byId.get(m.startNodeId), b=byId.get(m.endNodeId);
     const length=memberLength(a,b);
@@ -78,6 +78,11 @@ function mesh(design, mission, derived) {
     } else if (m.type==='cable') {
       if (!mission.towerSeats) return false;
     } else if (m.type==='road' || m.type==='truss') {
+      // A crossing splits a stroke, but does not shorten its buckling length.
+      const stroke=strokes.get(m.sourceMemberId) ?? {length:0,unsupported:m.unsupportedLength,type:m.type};
+      stroke.length+=length;
+      if (stroke.type!==m.type || stroke.length>m.unsupportedLength+EPS || stroke.unsupported!==m.unsupportedLength) return false;
+      strokes.set(m.sourceMemberId,stroke);
       if (!m.autoRole && m.unsupportedLength>MAX_MEMBER_LENGTH+EPS) return false;
       if (m.type==='road' && Math.abs(b.y-a.y)>Math.abs(b.x-a.x)+EPS) return false;
     } else return false;
@@ -93,7 +98,17 @@ function mesh(design, mission, derived) {
     const height=byId.get(base).y-Math.min(...column.map(m=>byId.get(m.endNodeId).y));
     if (height<GRID_SIZE || column.some(m=>!near(m.unsupportedLength,height))) return false;
   }
-  for (const edges of arches.values()) if (!validArch(edges,mission)) return false;
+  const bearings=new Set();
+  for (const edges of arches.values()) {
+    if (!validArch(edges,mission)) return false;
+    bearings.add(edges[0].a.id);
+    bearings.add(edges.at(-1).b.id);
+  }
+  // A rock seat alone cannot anchor a road or a truss.
+  for (const n of nodes) {
+    if (!n.fixed && Object.values(n.restraints ?? {}).some(Boolean) &&
+        !tops.has(n.id) && !towers.has(n.id) && !bearings.has(n.id)) return false;
+  }
   return !terrainProblem(design,mission);
 }
 
