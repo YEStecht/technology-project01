@@ -14,3 +14,14 @@ test('server replay rejects six unsuccessful designs and invalid mission/order',
   assert.equal(replayScore({},'invalid',8),null);
   assert.equal(replayScore({},MISSIONS[0].id,0),null);
 });
+
+test('submission worker matches full client scores for serialized approved works',async()=>{
+  const {startSession}=await import('../src/mission-experiment.js');
+  const {replayLimited}=await import('../server/ranking-replay-limited.js');
+  for (const [i,m] of MISSIONS.entries()) for (const options of CASES[i]) {
+    const design=buildFixture(m,options);
+    const expected=startSession(design,m.id,undefined,m.order).advance(Infinity).score;
+    const actual=await replayLimited(JSON.parse(JSON.stringify(design)),m.id,m.order);
+    assert.deepEqual(actual,expected,m.id);
+  }
+});

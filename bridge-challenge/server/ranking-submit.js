@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {AccountError} from './class-accounts.js';
-import {rankingGeometry} from './ranking-geometry.js';
+import {rankingPreflight} from './ranking-preflight.js';
 import {replayLimited} from './ranking-replay-limited.js';
 import {MISSIONS} from '../src/missions.js';
 
@@ -23,11 +23,14 @@ export async function submitRanking({db,store,identity,input,now=Date.now}) {
     tx.set(ref,{counters,expiresAt:new Date(Math.max(...counters.map(c=>c.until)))});
   });
   if(mission.order>1 && !await store.hasVerified(identity,MISSIONS[mission.order-2].id)) throw new AccountError(403,'mission-locked');
-  if(!rankingGeometry(input.design,mission.id)) throw new AccountError(400,'invalid-design');
+  if(!rankingPreflight(input.design)) throw new AccountError(400,'invalid-design');
+  // Discard unrelated save metadata before replay and persistence.
+  const {nodes,members,piers,editSource}=input.design;
+  const design={nodes,members,piers,...(editSource!==undefined && {editSource})};
   let score;
-  try { score=await replayLimited(input.design,mission.id,mission.order); }
+  try { score=await replayLimited(design,mission.id,mission.order); }
   catch { throw new AccountError(503,'replay-unavailable'); }
   if(!score) throw new AccountError(400,'not-approved');
-  const updated=await store.saveVerified(identity,mission.id,score,input.design);
+  const updated=await store.saveVerified(identity,mission.id,score,design);
   return {status:'ready',updated,score};
 }
