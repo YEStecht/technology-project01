@@ -711,6 +711,7 @@ body.guide-open .game-nav { display:none !important; }
 #office-flow .parchment { width:min(94%,760px); max-height:90%; overflow:auto; padding:clamp(12px,2.5cqw,30px); }
 #office-flow .parchment li { gap:clamp(8px,2cqw,20px); font-size:clamp(14px,2cqw,22px); line-height:1.45; }
 #office-flow .parchment .demo { flex:0 0 clamp(58px,12cqw,110px); width:clamp(58px,12cqw,110px); }
+#office-flow[data-screen] .creator-credit { display:none; }
 #office-flow .creator-credit {
   pointer-events:none; position:absolute;
   left:max(4px,env(safe-area-inset-left)); bottom:max(7px,env(safe-area-inset-bottom));

@@ -10,6 +10,37 @@
 </head>
 
 <body>
+  <style>
+    #brand-intro {
+      position:fixed; inset:0; z-index:10000; display:grid; place-items:center;
+      width:100%; height:100%; margin:0; padding:0; border:0; border-radius:0;
+      background:#17372e; box-shadow:none; transform:none; cursor:pointer;
+      animation:brand-fade .5s linear 1s forwards;
+    }
+    #brand-intro img { width:min(88vw,110vh,820px); height:auto; }
+    @keyframes brand-fade { to { opacity:0; } }
+    @media (prefers-reduced-motion:reduce) { #brand-intro { display:none; animation:none; } }
+  </style>
+  <button id="brand-intro" type="button" aria-label="YES TT 인트로 건너뛰기">
+    <img src="/assets/brand/yestt-logo-dark.png" alt="YES TT" width="2172" height="724" fetchpriority="high">
+  </button>
+  <script>
+    (() => {
+      const intro = document.getElementById("brand-intro");
+      const key = "bridge-challenge.introSeen";
+      let skip = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      try {
+        skip ||= !!sessionStorage.getItem(key) || !!sessionStorage.getItem("bridge-challenge.mode");
+        sessionStorage.setItem(key, "1");
+      } catch { /* The intro also works without browser storage. */ }
+      if (skip) return intro.remove();
+      const finish = () => intro.remove();
+      intro.addEventListener("click", finish);
+      intro.addEventListener("animationend", finish);
+      intro.querySelector("img").addEventListener("error", finish);
+      setTimeout(finish, 1800);
+    })();
+  </script>
   <nav class="game-nav" aria-label="게임 조작">
     <div id="management">
       <button id="manage-toggle" aria-label="관리 메뉴" aria-expanded="false" aria-controls="manage-items">☰</button>
