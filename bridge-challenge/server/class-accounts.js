@@ -1,5 +1,5 @@
 import { TEST_YEAR } from "./ranking-core.js";
-import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
 
@@ -52,7 +52,7 @@ function networkOf(ip) {
   return prefix.slice(0, 4).join(":");
 }
 
-export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
+export function createClassAccounts({ db, auth, pepper, now = Date.now, drawInt = randomInt }) {
   if (!/^[a-fA-F0-9]{64}$/.test(pepper ?? "")) throw Error("Invalid BRIDGE_PIN_PEPPER");
   const secret = Buffer.from(pepper, "hex");
   const digest = (kind, value) => createHmac("sha256", secret).update(kind).update("\0").update(value).digest("hex");
@@ -92,7 +92,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     const nickname = nicknameOf(input.nickname);
     const attendanceNumber = typeof input.attendanceNumber === "string" && /^[1-9][0-9]?$/.test(input.attendanceNumber) ? Number(input.attendanceNumber) : null;
     requireValue(attendanceNumber !== null, 400, "invalid-attendance-number");
-    requireValue(/^[A-Z0-9]{8,32}$/.test(code) && typeof input.pin === "string" && /^[0-9]{6}$/.test(input.pin),
+    requireValue(/^(?:[0-9]{6}|[A-Z0-9]{8,32})$/.test(code) && typeof input.pin === "string" && /^[0-9]{6}$/.test(input.pin),
       400, "invalid-input");
     if (action === "register") requireValue(input.pin === input.confirm, 400, "pin-mismatch");
     if (action === "redeemPinReset") {
@@ -249,7 +249,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
       const name = className(input.name);
       const id = randomUUID();
       for (let attempt = 0; attempt < 3; attempt++) {
-        const code = randomBytes(8).toString("hex").toUpperCase();
+        const code = String(drawInt(1_000_000)).padStart(6, "0");
         const codeRef = db.doc(`bridgeClassCodes/${code}`);
         const policy = { active: true, chapters: { chapter1: true, chapter2: false, chapter3: false }, freeDesign: true };
         const room = { teacherUid: uid, code, name, schoolYear: TEST_YEAR, ...policy };

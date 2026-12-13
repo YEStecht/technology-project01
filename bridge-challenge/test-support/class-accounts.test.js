@@ -80,12 +80,12 @@ async function fixture(t) {
   const values={code:a.code,nickname:"교량 A",attendanceNumber:"1",pin:"001234",confirm:"001234"};
   const student=(action,input={},ip=network+"1")=>service.student(action,{...values,...input},ip);
   const register=async(input,ip)=>JSON.parse((await student("register",input,ip)).customToken);
-  return {db,teacher,other,a,b,network,manage,student,register,advance:ms=>{clock+=ms;}};
+  return {db,auth,pepper,teacher,other,a,b,network,manage,student,register,advance:ms=>{clock+=ms;}};
 }
 
 test("registration normalizes nicknames, protects the PIN and restores the same UID on a different network",async t=>{
   const {db,a,b,student,register}=await fixture(t);
-  assert.match(a.code,/^[A-F0-9]{16}$/);
+  assert.match(a.code,/^[0-9]{6}$/);
   assert.notEqual(a.code,b.code);
   await assert.rejects(student("register",{confirm:"001235"}),isError(400,"pin-mismatch"));
   await db.doc("config/access").set({rulesVersion:1});
@@ -117,8 +117,8 @@ test("per-student limits survive changing IPs and IP throttling includes unknown
   await assert.rejects(student("login",{},"198.51.100.7"),rateError);
   advance(15*60_000);
   assert.ok((await student("login",{},"198.51.100.7")).customToken);
-  for (let i=0;i<180;i++) await assert.rejects(student("login",{code:"0000000000000000"},network+"2"),signInError);
-  await assert.rejects(student("login",{code:"0000000000000000"},network+"3"),rateError);
+  for (let i=0;i<180;i++) await assert.rejects(student("login",{code:"000000"},network+"2"),signInError);
+  await assert.rejects(student("login",{code:"000000"},network+"3"),rateError);
 });
 test("class settings and roster are scoped to approved Google teachers and exclude demos",async t=>{
   const {a,b,db,teacher,manage,register,student}=await fixture(t);
@@ -337,4 +337,41 @@ test("admin status alone cannot manage classes and a dual-role teacher still nee
   await db.runTransaction(async tx=>tx.delete(db.doc("teachers/"+teacher)));
   await assert.rejects(manage("listClasses",{schoolYear:"TEST"}),isError(403,"teacher-required"));
   await assert.rejects(manage("createClass",{name:"Demo"}),isError(403,"teacher-required"));
+});
+
+test("simultaneous code collisions retry without replacing a class, including leading zeroes", async t=>{
+  const {db,auth,pepper,student,register,manage} = await fixture(t);
+  const codes=[];
+  for(let i=1;codes.length<2;i++){
+    if(!(await db.doc("bridgeClassCodes/"+String(i).padStart(6,"0")).get()).exists) codes.push(i);
+  }
+  let draws=0;
+  const service=createClassAccounts({db,auth,pepper,drawInt:limit=>{
+    assert.equal(limit,1_000_000);
+    return codes[draws++<2?0:1];
+  }});
+  const create=()=>service.teacher("createClass",{name:"코드 검증"},"Bearer teacher");
+  const rooms=(await Promise.all([create(),create()])).map(r=>r.class);
+  assert.equal(draws,3);
+  assert.equal(new Set(rooms.map(r=>r.code)).size,2);
+  for(const {code,id} of rooms){
+    assert.match(code,/^0[0-9]{5}$/);
+    assert.equal((await db.doc("bridgeClassCodes/"+code).get()).data().classId,id);
+    const {uid}=await register({code});
+    assert.equal(JSON.parse((await student("login",{code})).customToken).uid,uid);
+    assert.ok((await manage("listClasses")).classes.some(c=>c.id===id && c.code===code));
+  }
+  await assert.rejects(create(),isError(503,"unavailable"));
+});
+
+test("legacy 16-character class codes retain the same login and roster",async t=>{
+  const {db,a,student,register,manage}=await fixture(t);
+  const code=randomUUID().replaceAll("-","").slice(0,16).toUpperCase();
+  await db.doc("bridgeClassCodes/"+code).set({classId:a.id});
+  await db.doc("bridgeClasses/"+a.id).set({...a,code});
+  const {uid}=await register({code});
+  assert.equal(JSON.parse((await student("login",{code:code.toLowerCase()})).customToken).uid,uid);
+  assert.ok((await manage("listClasses")).classes.some(c=>c.id===a.id && c.code===code));
+  for(const invalid of [123456,"12345","1234567","AB1234"])
+    await assert.rejects(student("login",{code:invalid}),isError(400,"invalid-input"));
 });
