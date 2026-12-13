@@ -8,7 +8,7 @@ import { analyzeBridge, ROAD_MATERIAL } from "./truss-analysis.js";
 import { createExperiment, EXPERIMENT, TRAFFIC, trafficAt, trafficRoute, trafficSchedule } from "./traffic.js";
 import { playTraffic } from "./traffic-controls.js";
 import { selectTrafficVariant, TRAFFIC_ASSETS, trafficArt, trafficFrameIndex } from "./traffic-art.js";
-import { TRAFFIC_VISUAL_SCALE } from "./traffic-display.js";
+import { roadsideTraffic, TRAFFIC_VISUAL_SCALE } from "./traffic-display.js";
 
 const point = (x, y = 360) => ({ x, y });
 const near = (a, b, tol = 1e-8) => assert.ok(Math.abs(a - b) <= tol * Math.max(1, Math.abs(b)), `${a} ≠ ${b}`);
@@ -268,4 +268,27 @@ test("traffic visual scale is reduced 20% and gender placement follows mission, 
     selectTrafficVariant("walker", "walker-0", { missionId: "ch1-3", attemptParity: 0, counts: mixed }).id.split("-")[1],
     selectTrafficVariant("bicycle", "bicycle-0", { missionId: "ch1-3", attemptParity: 0, counts: mixed }).id.split("-")[1],
   );
+});
+
+test("roadside motion crosses both edges without duplicating loads or changing the worker frame", () => {
+  const design = beam(), counts = {car:1,walker:1};
+  const route = trafficRoute(design), trips = trafficSchedule(route,counts);
+  const visual = roadsideTraffic(design,counts);
+  assert.ok(visual.at(-visual.lead).every(v=>v.x<0));
+  for (const trip of trips) {
+    for (const time of [trip.enter,trip.exit]) {
+      const active = trafficAt(route,trips,time), copy = structuredClone(active);
+      const visible = visual.at(time,active);
+      assert.deepEqual(active,copy);
+      assert.deepEqual(visible.filter(v=>v.memberId),copy);
+      assert.equal(visible.filter(v=>v.id===trip.id).length,1);
+      const delta = time===trip.enter ? -0.00001 : 0.00001;
+      const extension = visual.at(time+delta).find(v=>v.id===trip.id);
+      assert.ok(Math.abs(extension.x-active.find(v=>v.id===trip.id).x)<0.01);
+      assert.ok(!("fy" in extension));
+    }
+  }
+  assert.ok(visual.at(-0.65).some(v=>v.x<0));
+  assert.ok(visual.at(trips.at(-1).exit+1).some(v=>v.x>960));
+  assert.deepEqual(visual.at(trips.at(-1).exit+3),[]);
 });

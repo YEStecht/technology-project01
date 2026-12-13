@@ -1,4 +1,5 @@
 // Offline check for a trusted operator shell. Do not expose function secrets to Vite.
+import { decodePem } from "../server/service-config.js";
 import { createPrivateKey } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -17,7 +18,7 @@ export function productionIssues(env) {
         typeof account.client_email !== "string" ||
         !account.client_email.endsWith("@" + project + ".iam.gserviceaccount.com") ||
         typeof account.private_key !== "string" ||
-        createPrivateKey(account.private_key).asymmetricKeyType !== "rsa") {
+        createPrivateKey(decodePem(account.private_key)).asymmetricKeyType !== "rsa") {
       issues.push("FIREBASE_SERVICE_ACCOUNT (type, project or signing key)");
     }
   } catch {

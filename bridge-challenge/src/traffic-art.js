@@ -213,6 +213,6 @@ export function trafficAssetUrl(file) {
 export function trafficFrameIndex(variant, distance = 0, moving = true, lastIndex = 0) {
   if (!variant?.sequence) return 0;
   if (!moving) return Number.isInteger(variant.restFrame) ? variant.restFrame : lastIndex;
-  const step = Math.floor(Math.max(0, distance) / variant.stepM);
-  return variant.sequence[step % variant.sequence.length];
+  const step = Math.floor(distance / variant.stepM);
+  return variant.sequence[(step % variant.sequence.length + variant.sequence.length) % variant.sequence.length];
 }

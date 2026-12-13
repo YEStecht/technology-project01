@@ -43,10 +43,27 @@ function bearings(x,X,y,roller=true) {
     line(`M-15 ${i && roller?23:15}h30`,ink,2) + "</g>").join("");
 }
 
+// Radial joints in a segmental arch. Opposing arrows act on the
+// keystone, normal to its two contact faces.
+function masonry(y, rise, push) {
+  const radius = (120 ** 2 + rise ** 2) / (2 * rise);
+  const half = Math.asin(120 / radius);
+  const step = 2 * half / 13;
+  const point = (a,r) => [180 + r*Math.sin(a), y-rise + radius-r*Math.cos(a)];
+  const stones = Array.from({length:13}, (_,i) => {
+    const a = i*step-half, b = a+step;
+    const corners = [point(a,radius+10),point(b,radius+10),point(b,radius-10),point(a,radius-10)];
+    const fill = i===6 ? "#e8ae65" : i%2 ? "#caa379" : "#e2c399";
+    return `<polygon points="${corners.join(" ")}" fill="${fill}" stroke="${ink}" stroke-width="1.6"/>`;
+  }).join("");
+  const h = y-rise;
+  return stones + arrow(138,h+3,169,h,push) + arrow(222,h+3,191,h,push);
+}
+
 function sketch(order, pull, push) {
   const load = (x,y) => arrow(x,y-32,x,y-3);
   const pair = y => load(105,y)+load(255,y);
-  const thrust = y => arrow(60,y,12,y,push)+arrow(300,y,348,y,push);
+  const thrust = y => arrow(60,y,12,y,"#000")+arrow(300,y,348,y,"#000");
   const arch = y => line(`M60 ${y}q120 -150 240 0`,push,5);
   switch (order) {
     case 1:
@@ -78,19 +95,20 @@ function sketch(order, pull, push) {
         bearings(51,309,242)+joints([51,242],[180,143],[309,242])+
         label(85,179,"압축",push)+label(275,179,"압축",push)+label(180,271,"인장",pull);
     case 5:
-      return label(180,22,"약한 지지 · 양끝이 벌어짐")+guide("M60 92Q180 -8 300 92")+
-        line("M40 92Q180 16 320 92",push)+thrust(105)+label(180,111,"밖으로 미는 힘",push)+
-        load(180,163)+arch(238)+arrow(147,160,94,194,push)+arrow(213,160,266,194,push)+
-        label(180,202,"압축",push)+line("M45 239h30v22H45ZM285 239h30v22h-30Z")+
-        arrow(10,234,58,234)+arrow(350,234,302,234)+label(180,247,"안쪽으로 받치는 반력")+
-        label(180,286,"양끝을 단단히 지지");
+      return label(180,22,"약한 지지 · 양끝이 벌어짐")+guide("M60 98Q180 -28 300 98")+
+        masonry(98,39,push)+thrust(108)+label(180,112,"교대를 밖으로 미는 힘","#000")+
+        arrow(180,126,180,154,"#000")+masonry(235,69,push)+label(180,202,"압축",push)+
+        line("M45 241h30v22H45ZM285 241h30v22h-30Z")+
+        arrow(10,268,58,236,"#000")+arrow(350,268,302,236,"#000")+
+        label(180,247,"위·안쪽으로 받치는 반력","#000")+label(180,288,"양끝을 단단히 지지");
     case 6:
-      return label(180,23,"일반 아치")+arch(112)+thrust(112)+bearings(60,300,112,false)+
-        label(180,125,"수평 추력",push)+label(180,164,"타이드 아치 · 리브 압축",push)+
-        arch(254)+line("M120 198V254M180 179V254M240 198V254",pull,3)+
-        line("M60 254H300",pull,6)+bearings(60,300,254)+
-        arrow(110,244,64,244,pull)+arrow(250,244,296,244,pull)+
-        label(180,284,"타이 부재에 작용하는 인장력",pull);
+      return label(180,22,"일반 아치")+masonry(106,55,push)+thrust(109)+bearings(60,300,114,false)+
+        label(180,120,"교대에 가하는 수평 추력","#000")+label(180,156,"타이드 아치 · 리브 압축",push)+
+        arch(250)+line("M120 194V250M180 175V250M240 194V250",pull,3)+
+        line("M60 250H300",pull,6)+bearings(60,300,250)+
+        arrow(110,240,64,240,pull)+arrow(250,240,296,240,pull)+
+        arrow(180,210,180,246,"#000")+arrow(35,285,35,251,"#000")+arrow(325,285,325,251,"#000")+
+        label(180,285,"타이 부재의 인장력",pull);
     case 7:
       return label(180,24,"케이블 인장",pull)+line("M20 161H340",ink,6)+
         line("M100 48V235M260 48V235",push,8)+line("M80 235h40v12H80ZM240 235h40v12h-40Z")+

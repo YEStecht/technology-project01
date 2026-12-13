@@ -42,7 +42,7 @@ export function trafficInventory(container, counter, change, initial = DEFAULT_T
 // a load case. Terminating the worker also cancels an instant-result request.
 export function playTraffic(design, counts, speed, onReady, onFrame, onError, modeId = "free", toolOrder) {
   const worker = new Worker(new URL("./traffic-worker.js", import.meta.url), { type: "module" });
-  let handle, clock = 0, last, stopped = false;
+  let handle, approach, clock = 0, last, stopped = false;
   let paused = false, pending, waiting = true;
   function stop() {
     stopped = true;
@@ -55,6 +55,12 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
     const rate = speed();
     if (last !== undefined) clock += Math.min((now - last) / 1000, 0.2) * (rate === "2" ? 2 : 1);
     last = now;
+    if (clock < 0 && rate !== "instant") {
+      waiting = false;
+      approach.draw(clock);
+      handle = requestAnimationFrame(advance);
+      return;
+    }
     worker.postMessage({ until: rate === "instant" ? Infinity : clock });
   }
   function receive(data) {
@@ -62,8 +68,10 @@ export function playTraffic(design, counts, speed, onReady, onFrame, onError, mo
     waiting = false;
     if (paused) { pending = data; return; }
     if (data.error) { stop(); onError(data.error); return; }
-    if (data.ready) onReady(data);
-    else {
+    if (data.ready) {
+      approach = onReady(data);
+      if (approach?.lead) clock = -approach.lead;
+    } else {
       onFrame(data);
       if (data.done) { stop(); return; }
     }

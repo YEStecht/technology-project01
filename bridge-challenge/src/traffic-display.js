@@ -1,5 +1,5 @@
 import { GRID_SIZE } from "./bridge-model.js";
-import { TRAFFIC } from "./traffic.js";
+import { TRAFFIC, trafficRoute, trafficSchedule } from "./traffic.js";
 import { selectTrafficVariant, trafficArt, trafficAssetUrl, trafficFrameIndex } from "./traffic-art.js";
 
 export const EXAGGERATION = 10;
@@ -67,6 +67,33 @@ function buildSprite(ns, item, vehicle, options) {
 
   group.append(fallback);
   return { group, variant, images, fallback };
+}
+
+// Purely visual extensions of the road. The worker owns every point
+// between entry and exit, including both endpoints and all applied loads.
+export function roadsideTraffic(design, counts) {
+  const route = trafficRoute(design);
+  const trips = trafficSchedule(route, counts);
+  const start = route.segments[0].a, end = route.segments.at(-1).b;
+  // Compress travel far from the span, matching deck speed at either end.
+  const acceleration = 140;
+  const speed = trips[0].item.speed * GRID_SIZE;
+  const lead = (Math.sqrt(speed ** 2 + 4 * acceleration * (start.x + 180)) - speed) / (2 * acceleration);
+  function at(time, active = []) {
+    const visible = [...active];
+    for (const {id, item, enter, exit} of trips) {
+      const incoming = time < enter - 1e-9;
+      if (!incoming && time <= exit + 1e-9) continue;
+      const dt = incoming ? enter-time : time-exit;
+      const offset = item.speed * GRID_SIZE * dt + acceleration * dt ** 2;
+      const x = incoming ? start.x-offset : end.x+offset;
+      if (x < -180 || x > 1140) continue;
+      visible.push({id, type:item.id, x, y:incoming ? start.y : end.y, angle:0,
+        distance:incoming ? -offset / GRID_SIZE : route.length + offset / GRID_SIZE});
+    }
+    return visible;
+  }
+  return { lead, at };
 }
 
 export function createTrafficDisplay(svg, layer) {

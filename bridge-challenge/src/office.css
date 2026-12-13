@@ -713,8 +713,8 @@ body.guide-open .game-nav { display:none !important; }
 #office-flow .parchment .demo { flex:0 0 clamp(58px,12cqw,110px); width:clamp(58px,12cqw,110px); }
 #office-flow .creator-credit {
   overflow:hidden; pointer-events:none;
-  position:absolute; right:2%; bottom:2%; display:flex; align-items:center;
-  color:#fff8e8; background:#30291dbb; padding:0 0 0 8px; border-radius:4px;
+  position:absolute; right:max(2%,env(safe-area-inset-right)); bottom:max(62px,env(safe-area-inset-bottom)); display:flex; align-items:center;
+  background:#30291dbb; border-radius:4px;
   font-size:clamp(10px,1.4cqw,16px);
 }
 /* Frame the artwork within the original PNG without stretching it. */
@@ -751,8 +751,8 @@ body.guide-open .game-nav { display:none !important; }
 }
 /* Keep the complete anchor emblem and the idle baseline after alignment. */
 [data-npc="7"] [data-pose="happy"] { clip-path:inset(18.5% 0 6.4% 0); }
-[data-npc="8"] [data-pose="happy"] + .pose-edge { visibility:visible; clip-path:inset(0 0 85% 0); }
-[data-npc="8"] [data-pose="happy"] { clip-path:inset(0 0 6.1% 0); }
+[data-npc="8"] [data-pose="happy"] + .pose-edge { visibility:visible; clip-path:inset(0 0 78% 0); }
+[data-npc="8"] [data-pose="happy"] { clip-path:inset(14% 0 6.1% 0); }
 [data-npc="8"] img { filter:url(#mayor-edge); }
 #office-flow .research-copy p { margin:.41em 0 0; line-height:inherit; }
 @media (orientation:landscape) and (max-height:520px) {
@@ -768,3 +768,17 @@ body.guide-open .game-nav { display:none !important; }
   #office-flow .secret-note > svg { max-height:calc(100dvh - 125px); margin-bottom:36px; }
   #office-flow .research-copy p { margin-top:.31em; }
 }
+
+/* Leave the host's lower-right attribution visible and operable. */
+#office-flow .guide-copy { padding-bottom:max(56px,env(safe-area-inset-bottom)); }
+@media (orientation:landscape) and (max-height:540px) {
+  #office-flow .contract footer { padding-right:clamp(0px,calc(195px - 5vw),180px); }
+}
+
+/* The surveyor's exported poses have a flat backpack edge and a missing
+   hat crown inside their transparent margins. Restore from the idle layer. */
+[data-npc="5"] [data-pose]:not([data-pose="idle"]) + .pose-edge {
+  visibility:visible; clip-path:polygon(0 0,100% 0,100% 17%,21% 17%,21% 98%,0 98%);
+}
+[data-npc="5"] [data-pose="happy"] { clip-path:inset(12% 0 1.6% 0); }
+[data-npc="1"] [data-pose="talk"], [data-npc="1"] [data-pose="blink"] { clip-path:inset(0 0 0 7%); }

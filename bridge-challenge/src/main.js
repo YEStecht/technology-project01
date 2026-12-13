@@ -19,7 +19,7 @@ import {
 } from "./editor-geometry.js";
 import { createPointerInteraction, eraserTap, pinchGeometry } from "./editor-pointers.js";
 import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
-import { createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
+import { roadsideTraffic, createTrafficDisplay, displaced, EXAGGERATION, roadPoints } from "./traffic-display.js";
 import {
   analyzeCollapseState, analyzeUnstableState, computeCollapseSnapshot, computeDeflectionSnapshot,
   computeUnstableSnapshot, hasDeflectionOnlyFailure, hasUnstableFailure, COLLAPSE_TIMING, DEFORM_TIMING,
@@ -1241,19 +1241,24 @@ $("#run-analysis").onclick = () => {
   $("#deformation-key").textContent = `변형 ${EXAGGERATION}배 확대 표시`;
   guide("통행 실험 중에는 건설 도구가 잠겨요.");
   render();
+  const options = { missionId: mission?.id ?? FREE, attemptParity, counts:inventory.counts };
+  let roadside;
   experiment.playback = playTraffic(design, inventory.counts, () => $("#traffic-speed").value, ({ total }) => {
     experiment.phase = "playing";
     svg.classList.add("in-transit");
     $("#arrival-count").textContent = `도착 0 / ${total}`;
     renderAnalysis();
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && $("#traffic-speed").value !== "instant") {
+      roadside = roadsideTraffic(design, mission?.traffic ?? inventory.counts);
+      return { lead:roadside.lead, draw:time=>drawTraffic(roadside.at(time), [], options) };
+    }
   }, record => {
     const { frame, done, total } = record;
     if (experiment.record?.samples === record.samples && !done) return;
     experiment.record = record;
     analysisResult = frame.result;
-    drawTraffic(frame.active, frame.result.memberForces, {
-      moving: !done && !experiment.paused, missionId: mission?.id ?? FREE, attemptParity: experiment.attemptParity, counts: inventory.counts,
-    });
+    const visible = roadside && !done ? roadside.at(frame.time, frame.active) : frame.active;
+    drawTraffic(visible, frame.result.memberForces, { ...options, moving: !done && !experiment.paused });
     $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
     if (!done) { renderStructure(); return; }
 
@@ -1273,6 +1278,7 @@ $("#run-analysis").onclick = () => {
         if (rate === "instant") elapsed = 3.0;
         else if (last !== undefined) elapsed += Math.min((now - last) / 1000, 0.1) * (rate === "2" ? 2 : 1);
         last = now;
+        if (roadside && elapsed > 0) drawTraffic(roadside.at(frame.time + elapsed), [], options);
         if (!celebrated && elapsed >= 0.5) {
           celebrated = true;
           spawnConfetti();
@@ -1447,7 +1453,7 @@ installControls({
     if (!playback || (experiment.phase === "finished" && !experiment.stamping)) return false;
     experiment.paused = true;
     const frame = experiment.record?.frame;
-    if (frame) drawTraffic(experiment.collapseSnapshot?.traffic ?? frame.active, frame.result.memberForces, {
+    if (frame && experiment.phase === "collapsing") drawTraffic(experiment.collapseSnapshot?.traffic ?? frame.active, frame.result.memberForces, {
       moving: false, missionId: mission?.id ?? FREE, attemptParity: experiment.attemptParity, counts: inventory.counts,
     });
     playback.pause();

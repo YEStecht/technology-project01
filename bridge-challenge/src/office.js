@@ -870,15 +870,15 @@ export function createOffice(progress, enter, getState, options = {}) {
     const offsets = {idle:[0,0],talk,blink,happy};
     // Reuse only the missing edges from the aligned idle pose. Keep the
     // moving arms and the expression from the active frame.
-    const edge = [3,7,8].includes(m.order) ? `<img class="pose-edge" src="${frame("idle")}" alt="">` : "";
+    const edge = [3,5,7,8].includes(m.order) ? `<img class="pose-edge" src="${frame("idle")}" alt="">` : "";
     // Only the mayor has an opaque pale fringe. Keep dark pixels and the
     // interior, suppressing light pixels on the outermost edge at display time.
     const trim = m.order === 8 ? `<svg width="0" height="0" style="position:absolute" aria-hidden="true">
       <filter id="mayor-edge" primitiveUnits="objectBoundingBox" color-interpolation-filters="sRGB">
-        <feMorphology in="SourceAlpha" operator="erode" radius=".008 .006" result="inside"/>
+        <feMorphology in="SourceAlpha" operator="erode" radius=".010 .0075" result="inside"/>
         <feColorMatrix in="SourceGraphic" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -2 -2 -2 3 0" result="dark"/>
         <feComposite in="dark" in2="inside" operator="over" result="keep"/>
-        <feMorphology in="inside" operator="dilate" radius=".006 .0045" result="connected"/>
+        <feMorphology in="inside" operator="dilate" radius=".005 .00375" result="connected"/>
         <feComposite in="keep" in2="connected" operator="in" result="outline"/>
         <feComposite in="SourceGraphic" in2="outline" operator="in"/>
       </filter></svg>` : "";

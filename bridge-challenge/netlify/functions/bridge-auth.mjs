@@ -1,4 +1,4 @@
-import { cert, initializeApp } from "firebase-admin/app";
+import { initializeService } from "../../server/service-config.js";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { createRankingApi } from "../../server/ranking-api.js";
@@ -12,14 +12,7 @@ let service, ranking;
 
 function accounts() {
   if (!service) {
-    let app;
-    try {
-      const account = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
-      if (!account.project_id || !/^[a-fA-F0-9]{64}$/.test(process.env.BRIDGE_PIN_PEPPER ?? "")) throw Error();
-      app = initializeApp({ credential: cert(account), projectId: account.project_id });
-    } catch {
-      throw new AccountError(503, "service-not-configured");
-    }
+    const app = initializeService(process.env);
     const deps = { db: getFirestore(app), auth: getAuth(app) };
     service = createClassAccounts({ ...deps, pepper: process.env.BRIDGE_PIN_PEPPER });
     // No request field or production project can enable submission.
