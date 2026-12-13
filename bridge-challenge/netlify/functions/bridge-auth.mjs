@@ -22,7 +22,12 @@ function accounts() {
     }
     const deps = { db: getFirestore(app), auth: getAuth(app) };
     service = createClassAccounts({ ...deps, pepper: process.env.BRIDGE_PIN_PEPPER });
-    ranking = createRankingApi(deps);
+    // No request field or production project can enable submission.
+    const enableExperimentalSubmission = process.env.BRIDGE_RANKING_EMULATOR === "1" &&
+      app.options.projectId === "demo-bridge-challenge" &&
+      process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:18088" &&
+      process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:9099";
+    ranking = createRankingApi({ ...deps, enableExperimentalSubmission });
   }
   return service;
 }

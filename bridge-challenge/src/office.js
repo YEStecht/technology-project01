@@ -208,7 +208,7 @@ export function createOffice(progress, enter, getState, options = {}) {
   const editor = document.querySelector(".game-shell");
   let timer;
   let activeId, tutorialBack, letterBack;
-  const fixtureMode = rankingFixtureMode();
+  const fixtureMode = options.rankingProvider?.submissionEnabled ? null : rankingFixtureMode();
   const rankingProvider = fixtureMode ? createRankingProvider({fixtureMode}) : options.rankingProvider ?? createRankingProvider();
   let rankingState = null;
   let rankingSerial = 0;
@@ -436,6 +436,27 @@ export function createOffice(progress, enter, getState, options = {}) {
     if (own) {
       own.hidden = result?.status === "restricted";
       own.innerHTML = ownRecordMarkup(result);
+      const missionId = rankingState.missionId;
+      const saved = getState().works?.[missionId]?.best;
+      if (rankingProvider.submissionEnabled && ["empty","ready"].includes(result?.status) &&
+          saved?.design && progress.approved(missionId) &&
+          (!result.ownRecord || saved.score?.total > result.ownRecord.score)) {
+        const register = document.createElement("button");
+        register.type = "button";
+        register.textContent = "승인작 순위 등록";
+        register.onclick = async () => {
+          register.disabled = true;
+          const response = await rankingProvider.submit({missionId,schoolYear:rankingState.year,design:saved.design});
+          if (!register.isConnected) return;
+          if (response.status === "ready") loadRanking();
+          else {
+            register.disabled = false;
+            register.textContent = response.status === "restricted" ? "참가 자격·이전 미션 등록 확인" :
+              response.status === "rate-limited" ? "잠시 후 다시 시도" : "등록 실패 · 다시 시도";
+          }
+        };
+        own.append(register);
+      }
       if (result?.ownRecord && typeof result.ownRecord.consent === "boolean" && rankingProvider.consent) {
         const button = document.createElement("button");
         button.type = "button";

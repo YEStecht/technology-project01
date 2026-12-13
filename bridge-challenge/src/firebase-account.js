@@ -8,14 +8,17 @@ import {openBackup} from "./save-backup.js";
 import {createRankingClient} from "./ranking-client.js";
 import {useSession} from "./session.js";
 import { initializeApp } from "firebase/app";
-import { initializeAuth, browserSessionPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
+import { connectAuthEmulator, initializeAuth, browserSessionPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider,
   signInWithPopup, signInWithCustomToken, signOut, onAuthStateChanged } from "firebase/auth";
-import { getFirestore, doc, getDocFromServer, setDoc, runTransaction, onSnapshot } from "firebase/firestore";
+import { connectFirestoreEmulator, getFirestore, doc, getDocFromServer, setDoc, runTransaction, onSnapshot } from "firebase/firestore";
 import { createSave } from "./cloud-save.js";
 import { wireFullscreen } from "./game-controls.js";
 
 const config={apiKey:"AIzaSyDL77_U96Ib_3iZYplJOlg4dwVx4NWLAtI",authDomain:"bridge-challenge.firebaseapp.com",
   projectId:"bridge-challenge",storageBucket:"bridge-challenge.firebasestorage.app",messagingSenderId:"395153969436",appId:"1:395153969436:web:22d87ca425a8619d2f6ad9"};
+const localRanking = import.meta.env.DEV && import.meta.env.VITE_BRIDGE_RANKING_EMULATOR === "1" &&
+  location.hostname === "127.0.0.1";
+const appConfig=localRanking ? {projectId:"demo-bridge-challenge",apiKey:"test-only"} : config;
 const $=s=>document.querySelector(s);
 wireFullscreen(document, $("#fullscreen"), screen.orientation);
 const dialog=$("#account"), status=$("#account-status");
@@ -34,11 +37,16 @@ function gate() { if (!dialog.open) dialog.showModal(); }
 dialog.oncancel=e=>e.preventDefault();
 async function connect(mode) {
   if (!connections.has(mode)) {
-    const modeApp=initializeApp(config,mode);
+    const modeApp=initializeApp(appConfig,mode);
     const modeAuth=initializeAuth(modeApp,{
       persistence:mode==="class"?inMemoryPersistence:browserSessionPersistence, popupRedirectResolver:browserPopupRedirectResolver
     });
-    connections.set(mode,{app:modeApp,auth:modeAuth,db:getFirestore(modeApp)});
+    const modeDb=getFirestore(modeApp);
+    if (localRanking) {
+      connectAuthEmulator(modeAuth,"http://127.0.0.1:9099",{disableWarnings:true});
+      connectFirestoreEmulator(modeDb,"127.0.0.1",18088);
+    }
+    connections.set(mode,{app:modeApp,auth:modeAuth,db:modeDb});
   }
   ({app,auth,db}=connections.get(mode));
   await auth.authStateReady();
@@ -216,7 +224,7 @@ async function enter(mode, {restoring=false, customToken}={}) {
     };
   }
   dialog.close();
-  useSession({...save,access,rankingProvider:createRankingClient({getToken:()=>user.getIdToken(),isActive:()=>active && !leaving && auth.currentUser?.uid===user.uid})});
+  useSession({...save,access,rankingProvider:createRankingClient({submissionEnabled:localRanking && !teacherTools,getToken:()=>user.getIdToken(),isActive:()=>active && !leaving && auth.currentUser?.uid===user.uid})});
   await import("./main.js");
   tell(save.dirty()?"저장 대기":"저장됨");
   if (teacherTools && !restoring && active && !leaving) entry.showModal();
@@ -350,7 +358,8 @@ $("#class-form").onsubmit=async e=>{
     $("#class-submit").disabled=false;
   }
 };
-const readinessDB=getFirestore(initializeApp(config,"readiness"));
+const readinessDB=getFirestore(initializeApp(appConfig,"readiness"));
+if (localRanking) connectFirestoreEmulator(readinessDB,"127.0.0.1",18088);
 async function prepareEntry(notice="") {
   gate();
   rulesVersion=undefined;
