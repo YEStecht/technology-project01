@@ -46,7 +46,7 @@ firebase emulators:exec --only auth,firestore --project demo-bridge-challenge "n
 | action | 입력 | 응답 |
 | --- | --- | --- |
 | `createClass` | `name` | `class`에 고유 `id`, `code`, 개방 설정 |
-| `listClasses` | 추가 필드 없음 | `classes` |
+| `listClasses` | 선택 사항 `schoolYear: "TEST"` | `classes` |
 | `updateClass` | `classId`, 변경할 `name`, `active`, `chapters`, `freeDesign` | `class` |
 | `listStudents` | `classId` | `students` 배열의 `uid`, `nickname` |
 | `issuePinReset` | `classId`, `studentUid` | `resetCode`, `expiresAt` (Unix 밀리초) |
@@ -115,3 +115,12 @@ export GCLOUD_PROJECT=demo-bridge-challenge
 npm run test:rules
 node --test --test-isolation=none test-support/firebase-auth.test.js test-support/class-accounts.test.js
 ```
+
+## 발표용 TEST 사무소
+
+1. Google 로그인 후 교사 대시보드를 연다. 승인된 교사는 `teachers/{uid}`에 등록돼 있어야 한다. 관리자 문서나 관리자 클레임만으로는 교사 권한을 얻지 않는다.
+2. 상단 **TEST 사무소만**을 켜고 담당 사무소를 선택하거나 수업 설정에서 새 TEST 사무소를 만든다. 새 사무소가 자동 선택되면 화면의 수업코드를 확인한다. 대시보드를 다시 열면 전체 담당 수업 목록에서 시작한다.
+3. 참가자는 수업 참여에서 해당 코드, 수업 내 고유 출석번호(1~99), 닉네임, 6자리 PIN으로 등록한다. 재입장은 같은 정보로 진행한다. 기존 수업코드는 해당 수업에 계속 연결되므로 발표용 코드를 구분해 안내한다.
+4. 담당 교사는 새로고침 후 학생 관리에서 기록과 최고 승인 작품을 확인한다. 시연과 개인 플레이 전환은 게임의 계정 메뉴에서 한다. 최초 이용 안내가 보이면 완료하거나 건너뛴다.
+
+필터를 켜면 대시보드는 교사 요청에 `schoolYear: "TEST"`를 포함한다. 서버가 담당 수업의 학년도를 확인하고 범위 밖 요청을 거부한다. 필터는 기존 소유권을 좁히며 다른 수업의 권한이나 학년도를 변경하지 않는다. TEST 사무소와 학생 프로필에 서로 다른 학년도가 명시되면 명단, 교사 조회 및 PIN 재설정에서 제외한다. 학생 프로필의 학년도 미기재는 기존 소속 확인을 따른다. 공식 순위 제출은 계속 꺼져 있다.

@@ -64,3 +64,10 @@ Google·익명 인증, UID별 진행·작품·설정 저장, 세션 잠금과 �
 - npm test 220건, Vite 빌드 및 git diff --check 통과. 승인 19건·실패 6건의 전체 출력이 e59742c와 일치했다.
 - Firebase CLI 기본 JAR 다운로드는 HTTP 403이었다. 공식 Google Cloud SDK Firestore Emulator 1.23.0과 Java 25를 사용해 demo-bridge-challenge에서 규칙 8건을 두 번 연속 통과했다. Auth Emulator와 Firestore Emulator를 함께 사용한 수업 관리 17건·인증 1건도 통과했다. 수업 관리 테스트는 실제 Firestore 트랜잭션과 모의 토큰 발급기를 쓴다.
 - 별도 Chromium 검증에서 로컬 수업 API와 Auth·Firestore Emulator에 연결해 등록, 동일 UID 재입장, 두 세션 충돌, 로그아웃, 45분 경과 모의, 통신 차단 중 잠금과 백업 복구, 에디터 Undo·Redo 및 PIN 재설정 후 기존 세션 잠금을 확인했다. 운영 서비스, 실제 Google 로그인 팝업과 배포된 함수는 검증하지 않았다. 공식 순위 등록 제한은 유지한다.
+
+## P2 발표용 TEST 사무소 · 2026-12-13
+
+- 담당 수업 목록에 TEST 표시와 선택 필터를 추가했다. 서버에서 소유권과 선택 범위를 함께 확인한다. TEST 사무소와 학생 프로필의 명시적 학년도가 충돌하면 교사 명단·기록 조회 및 PIN 재설정에서 제외한다. 기존 수업과 저장본은 일괄 변경하지 않는다.
+- b4299e3 기준 npm test 225건, 공식 Firestore Emulator 1.23.0 규칙 9건, Auth·Firestore Emulator 수업 관리 및 인증 21건 통과. Vite 빌드 및 diff 공백 검사 통과. 미션 승인 19건·실패 6건의 전체 출력이 작업 전과 동일하다.
+- Chromium에서 모의 Google 자격 증명과 로컬 수업 API 및 두 Emulator를 연결했다. 일반·관리자 단독·교사·겸임 진입, TEST 사무소 생성·전환, 학생 2명 저장 분리, 재입장, 충돌·잠금·통신 장애 복구, Undo·Redo, 교사 화면의 미션 1 승인 973점, 시연·개인 전환 및 PIN 초기화 후 기존 세션 잠금을 확인했다. PC와 가로 화면 크기에서 교사 상세를 확인했다.
+- 관리자 전용 권한 확대와 개인 Google 참가 자격 변경은 보류했다. 공식 제출은 계속 비활성이다. 실제 Google 팝업, 운영 Firebase, 배포된 함수 및 실기기는 미검증이다.

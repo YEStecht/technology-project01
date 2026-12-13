@@ -20,11 +20,16 @@ service cloud.firestore {
       return currentStudent(uid) && classAccess(studentAccess(uid).classId).active == true;
     }
     function owner(uid) { return self(uid) && (google() || activeStudent(uid)); }
+    function ownsRoom(p) {
+      let room = get(/databases/$(database)/documents/bridgeClasses/$(p.groupId)).data;
+      return room.teacherUid == request.auth.uid &&
+        (room.get('schoolYear', null) != 'TEST' || p.get('schoolYear', null) in [null, 'TEST']);
+    }
     function managesStudent(uid) {
       let p = profile(uid);
       return teacher() && p.accountType == 'student' && p.teacherTrial == false && p.groupId is string &&
         studentAccess(uid).classId == p.groupId &&
-        get(/databases/$(database)/documents/bridgeClasses/$(p.groupId)).data.teacherUid == request.auth.uid;
+        ownsRoom(p);
     }
 
     match /config/access { allow get: if true; }

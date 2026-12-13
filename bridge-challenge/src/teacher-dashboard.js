@@ -50,7 +50,7 @@ function statusError(error,fallback) {
     : serviceNotice(error) || fallback;
 }
 
-export function openTeacherDashboard({request, readSave, isActive}) {
+export function openTeacherDashboard({request:send, readSave, isActive}) {
   if (!isActive() || document.querySelector("#teacher-dashboard")) return;
   const panel = document.createElement("dialog");
   panel.id = "teacher-dashboard";
@@ -67,6 +67,8 @@ export function openTeacherDashboard({request, readSave, isActive}) {
   document.body.append(panel,reset);
   const toolbar=panel.querySelector(".teacher-toolbar"), nav=panel.querySelector(".teacher-nav");
   const status=panel.querySelector(".teacher-status"), content=panel.querySelector(".teacher-content");
+  let testOnly=false;
+  const request=(action,fields={})=>send(action,testOnly?{...fields,schoolYear:"TEST"}:fields);
   let classes=[], classId="", section="overview", studentUid="", missionIndex=0, studentMission=0;
   let roster=[], classroom=null, generation=0, rosterState="idle", recordsState="idle";
   let listState="loading", problem="", busy=false, query="", order="progress";
@@ -91,8 +93,9 @@ export function openTeacherDashboard({request, readSave, isActive}) {
     if (!valid()) return;
     const room=currentClass();
     const loading=listState==="loading";
-    toolbar.innerHTML=`<label>수업 <select data-field="class" ${busy||loading||!classes.length?"disabled":""}>
-      ${classes.length?classes.map(item=>`<option value="${escape(item.id)}" ${item.id===classId?"selected":""}>${escape(item.name)}</option>`).join("")
+    toolbar.innerHTML=`<button type="button" data-action="test-only" aria-pressed="${testOnly}" ${busy||loading?"disabled":""}>${testOnly?"✓ ":""}TEST 사무소만</button>
+      <label>수업 <select data-field="class" ${busy||loading||!classes.length?"disabled":""}>
+      ${classes.length?classes.map(item=>`<option value="${escape(item.id)}" ${item.id===classId?"selected":""}>${item.schoolYear==="TEST"?"[TEST] ":""}${escape(item.name)}</option>`).join("")
         :`<option>${loading?"불러오는 중":"수업 없음"}</option>`}</select></label>
       ${room?`<span class="teacher-code"><code>${escape(room.code)}</code>${button("copy-class","수업코드 복사")}</span>`:""}
       ${button("refresh","새로고침")}`;
@@ -185,7 +188,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
 
   function renderSettings(room) {
     content.innerHTML=`<h2>수업 설정</h2><form data-form="create" class="teacher-form teacher-create">
-      <label>새 수업 이름 <input name="name" maxlength="80" value="${escape(suggestClassName(classes.map(room=>room.name)))}" required></label>${button("suggest-name","이름 추천")}<button class="teacher-primary">수업 생성</button></form>
+      <label>새 TEST 사무소 이름 <input name="name" maxlength="80" value="${escape(suggestClassName(classes.map(room=>room.name)))}" required></label>${button("suggest-name","이름 추천")}<button class="teacher-primary">TEST 사무소 생성</button></form>
       ${room?`<form data-form="update" class="teacher-form">
         <h3>수업 정보</h3><label>수업 이름 <input name="name" value="${escape(room.name)}" maxlength="80" required></label>
         <fieldset><legend>이용 설정</legend>
@@ -212,7 +215,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
       const result=await request("listClasses");
       if (!stillCurrent(version)) return;
       if (!Array.isArray(result.classes)) throw Error("Invalid class list");
-      classes=result.classes;
+      classes=testOnly?result.classes.filter(room=>room.schoolYear==="TEST"):result.classes;
       listState="ready";
       await selectClass(classes.find(room=>room.id===preferred)?.id ?? classes[0]?.id ?? "");
     } catch(error) {
@@ -305,7 +308,7 @@ export function openTeacherDashboard({request, readSave, isActive}) {
         classes=classes.map(room=>room.id===classId?result.class:room);
       }
       saved=true;
-      if (valid()) status.textContent=creating?"수업을 만들었습니다.":"수업 설정을 저장했습니다.";
+      if (valid()) status.textContent=creating?"TEST 사무소를 만들었습니다.":"수업 설정을 저장했습니다.";
     } catch(error) {
       if (stillCurrent(version)) status.textContent=statusError(error,"저장하지 못했습니다. 다시 시도해 주세요.");
     } finally {
@@ -376,7 +379,12 @@ export function openTeacherDashboard({request, readSave, isActive}) {
       if (input) {input.value=suggestClassName([...classes.map(room=>room.name),input.value]);input.focus();}
       return;
     }
-    if (action==="refresh") loadClasses();
+    if (action==="test-only") {
+      testOnly=!testOnly;
+      status.textContent="";
+      loadClasses();
+    }
+    else if (action==="refresh") loadClasses();
     else if (action==="copy-class" && currentClass()) clipboard(currentClass().code,status);
     else if (action==="reset") showReset(value);
     else {

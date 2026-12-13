@@ -1,3 +1,4 @@
+import { TEST_YEAR } from "./ranking-core.js";
 import { createHash, createHmac, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { promisify } from "node:util";
@@ -227,6 +228,9 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
 
   async function teacher(action, input, header) {
     const uid = await googleUser(header);
+    // The presentation filter can only narrow the teacher's existing access.
+    const testOnly = input.schoolYear === TEST_YEAR;
+    requireValue(input.schoolYear === undefined || testOnly, 400, "invalid-input");
     const role = db.doc(`teachers/${uid}`);
     async function assertApproved(tx) {
       const [teacher,student] = await Promise.all([tx.get(role),tx.get(db.doc(`bridgeStudentAccess/${uid}`))]);
@@ -237,7 +241,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
       return db.runTransaction(async tx => {
         await assertApproved(tx);
         const classes = await tx.get(db.collection("bridgeClasses").where("teacherUid", "==", uid));
-        return { classes: classes.docs.map(doc => ({ ...doc.data(), id: doc.id })) };
+        return { classes: classes.docs.filter(doc => !testOnly || doc.data().schoolYear === TEST_YEAR).map(doc => ({ ...doc.data(), id: doc.id })) };
       });
     }
 
@@ -248,7 +252,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
         const code = randomBytes(8).toString("hex").toUpperCase();
         const codeRef = db.doc(`bridgeClassCodes/${code}`);
         const policy = { active: true, chapters: { chapter1: true, chapter2: false, chapter3: false }, freeDesign: true };
-        const room = { teacherUid: uid, code, name, schoolYear: "TEST", ...policy };
+        const room = { teacherUid: uid, code, name, schoolYear: TEST_YEAR, ...policy };
         const created = await db.runTransaction(async tx => {
           await assertApproved(tx);
           if ((await tx.get(codeRef)).exists) return false;
@@ -267,7 +271,7 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     const ownedClass = async tx => {
       await assertApproved(tx);
       const room = (await tx.get(classRef)).data();
-      requireValue(room?.teacherUid === uid, 404, "class-not-found");
+      requireValue(room?.teacherUid === uid && (!testOnly || room.schoolYear === TEST_YEAR), 404, "class-not-found");
       return room;
     };
 
@@ -295,14 +299,15 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
 
     if (action === "listStudents") {
       return db.runTransaction(async tx => {
-        await ownedClass(tx);
+        const room = await ownedClass(tx);
         const [roster, access] = await Promise.all([
           tx.get(db.collection("users").where("groupId", "==", id)),
           tx.get(db.collection("bridgeStudentAccess").where("classId", "==", id))
         ]);
         const enrolled = new Set(access.docs.map(doc => doc.id));
         return { students: roster.docs.flatMap(doc => {
-          const { nickname, accountType, teacherTrial, attendanceNumber } = doc.data();
+          const { nickname, accountType, teacherTrial, attendanceNumber, schoolYear } = doc.data();
+          if (room.schoolYear === TEST_YEAR && schoolYear != null && schoolYear !== TEST_YEAR) return [];
           return enrolled.has(doc.id) && accountType === "student" && teacherTrial === false ? [{ uid: doc.id, nickname, attendanceNumber: attendanceNumber ?? null }] : [];
         }) };
       });
@@ -343,7 +348,12 @@ export function createClassAccounts({ db, auth, pepper, now = Date.now }) {
     const secretRef = db.doc(`bridgeStudentSecrets/${studentUid}`);
     const resetCode = randomBytes(12).toString("hex").toUpperCase();
     return db.runTransaction(async tx => {
-      await ownedClass(tx);
+      const room = await ownedClass(tx);
+      if (room.schoolYear === TEST_YEAR) {
+        const profile = (await tx.get(db.doc(`users/${studentUid}`))).data();
+        requireValue(profile?.groupId === id && profile.accountType === "student" && profile.teacherTrial === false &&
+          (profile.schoolYear == null || profile.schoolYear === TEST_YEAR), 404, "student-not-found");
+      }
       const access = (await tx.get(studentRef)).data();
       requireValue(access?.classId === id, 404, "student-not-found");
       const expiresAt = now() + resetLifetime;

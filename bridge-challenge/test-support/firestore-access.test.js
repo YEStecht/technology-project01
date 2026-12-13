@@ -146,3 +146,23 @@ test("teacher personal and demonstration slots advance independently",async()=>{
   assert.equal((await getDoc(demo)).data().revision,2);
   await assertFails(updateDoc(doc(db("t1","google.com"),demo.path),{revision:3}));
 });
+
+test("TEST enrollment, role and year boundaries protect student records",async()=>{
+  const room="p2", learner="participant", path="users/participant/saves/chapter1";
+  const student={...profile(room),accountType:"student",schoolYear:"TEST"};
+  await seed({
+    "admins/operator":{}, "admins/t1":{},
+    "bridgeClasses/p2":{teacherUid:"t1",schoolYear:"TEST"},
+    "bridgeClassAccess/p2":status(),
+    "bridgeStudentAccess/participant":{classId:room,version:1},
+    "users/participant":student,[path]:save
+  });
+  for(const uid of ["operator","solo","t2"]) await assertFails(getDoc(doc(db(uid,"google.com"),path)));
+  const owner=db("t1","google.com");
+  await assertSucceeds(getDoc(doc(owner,path)));
+  await assertFails(updateDoc(doc(db(learner),"users/participant"),{schoolYear:2026}));
+  await assertFails(setDoc(doc(db("operator","google.com"),"teachers/operator"),{}));
+  await seed({"users/participant":{...student,schoolYear:2026}});
+  await assertFails(getDoc(doc(owner,path)));
+  await assertSucceeds(getDoc(doc(db(learner),path)));
+});

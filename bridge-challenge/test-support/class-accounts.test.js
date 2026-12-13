@@ -294,3 +294,47 @@ test("unknown login nicknames get the same failure and throttle responses",async
   for(let i=0;i<6;i++) await assert.rejects(unknown(),signInError);
   await assert.rejects(unknown(),rateError);
 });
+
+test("TEST scope filters owned offices and rejects cross-year or foreign class operations",async t=>{
+  const {db,teacher,manage,a,b}=await fixture(t);
+  const scope={schoolYear:"TEST"};
+  const legacy={teacherUid:teacher,name:"Legacy",schoolYear:2025,active:true};
+  const old=db.doc("bridgeClasses/old-"+teacher);
+  await old.set(legacy);
+  const created=(await manage("createClass",{...scope,name:"Demo",teacherUid:"other"})).class;
+  assert.equal(created.schoolYear,"TEST");
+  assert.equal(created.teacherUid,teacher);
+  assert.deepEqual((await manage("listClasses",scope)).classes.map(c=>c.id).sort(),[a.id,created.id].sort());
+  assert.equal((await manage("listClasses")).classes.length,3);
+  for(const classId of ["old-"+teacher,b.id]) {
+    for(const action of ["listStudents","updateClass","issuePinReset"]) {
+      await assert.rejects(manage(action,{...scope,classId,studentUid:"dummy",active:false}),isError(404,"class-not-found"));
+    }
+  }
+  assert.deepEqual((await old.get()).data(),legacy);
+});
+
+test("TEST roster keeps two participants distinct and rejects a conflicting profile year",async t=>{
+  const {db,a,manage,register,student}=await fixture(t);
+  const scope={schoolYear:"TEST",classId:a.id};
+  const first=await register({schoolYear:2026});
+  const second=await register({nickname:"Second",attendanceNumber:"2"});
+  assert.notEqual(first.uid,second.uid);
+  await assert.rejects(register({nickname:"Third"}),isError(409,"attendance-taken"));
+  const roster=async()=> (await manage("listStudents",scope)).students.map(s=>s.uid).sort();
+  assert.deepEqual(await roster(),[first.uid,second.uid].sort());
+  const ref=db.doc("users/"+second.uid);
+  await ref.set({...((await ref.get()).data()),schoolYear:2026});
+  assert.deepEqual(await roster(),[first.uid]);
+  await assert.rejects(manage("issuePinReset",{...scope,studentUid:second.uid}),isError(404,"student-not-found"));
+  assert.equal(JSON.parse((await student("login")).customToken).uid,first.uid);
+});
+
+test("admin status alone cannot manage classes and a dual-role teacher still needs ownership",async t=>{
+  const {db,teacher,manage,b}=await fixture(t);
+  await db.doc("admins/"+teacher).set({});
+  await assert.rejects(manage("listStudents",{classId:b.id}),isError(404,"class-not-found"));
+  await db.runTransaction(async tx=>tx.delete(db.doc("teachers/"+teacher)));
+  await assert.rejects(manage("listClasses",{schoolYear:"TEST"}),isError(403,"teacher-required"));
+  await assert.rejects(manage("createClass",{name:"Demo"}),isError(403,"teacher-required"));
+});
