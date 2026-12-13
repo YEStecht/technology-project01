@@ -68,7 +68,11 @@ export function createRankingStore(db, authorizeWrite) {
     },
     async list(identity,missionId) {
       // Bounded TEST-only scan; fail closed rather than report inaccurate ranks.
-      const snapshot=await collection(missionId).limit(501).get();
+      // Exclude designs from the scan. Projection reduces transferred bytes,
+      // not the number of Firestore document reads.
+      const snapshot=await collection(missionId).select(
+        "uid","nickname","schoolYear","verified","score","artworkId","consent","teacher","admin","teacherTrial","role"
+      ).limit(501).get();
       if(snapshot.docs.length>500) throw new AccountError(503,'ranking-capacity');
       const records=snapshot.docs.map(d=>d.data()).filter(r=>eligibleRecord(r) && r.score.missionId===missionId && ref(missionId,r.uid).id===r.artworkId);
       const approved=records.some(r=>r.uid===identity.uid && r.verified===true);

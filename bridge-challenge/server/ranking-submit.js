@@ -4,8 +4,7 @@ import {rankingPreflight} from './ranking-preflight.js';
 import {replayLimited} from './ranking-replay-limited.js';
 import {MISSIONS} from '../src/missions.js';
 
-// Experimental path: keep disabled in the deployed handler until canonical
-// editor geometry and emulator concurrency tests have been reviewed.
+// Only the isolated replay can supply a score to saveVerified.
 export async function submitRanking({db,store,identity,input,now=Date.now}) {
   const mission=MISSIONS.find(m=>m.id===input.missionId && !m.inDevelopment);
   if(!mission) throw new AccountError(400,'invalid-mission');

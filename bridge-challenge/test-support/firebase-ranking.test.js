@@ -38,7 +38,7 @@ test("demo-only ranking through the function, Auth and Firestore",async t=>{
   await call("","submit",{},401);
   const db=getFirestore();
   t.after(async()=>{await deleteApp(app);await deleteAdmin(getApp());});
-  await db.doc("config/access").set({rulesVersion:2});
+  await db.doc("config/access").set({rulesVersion:2,rankingEnabled:true});
   async function participant(role) {
     const id=randomUUID();
     const student=["student","regular"].includes(role);
@@ -98,5 +98,31 @@ test("demo-only ranking through the function, Auth and Firestore",async t=>{
     await call(g,"consent",{expectedScore:956,consent:true},409);
     await call(g,"submit",{missionId:"ch1-2",design:buildFixture(MISSIONS[1],{piers:[5]})});
     await call(g,"submit",{design:best},429);
+  });
+  await t.test("existing approvals must replay, TOP10 includes a separate lower own record and only three public designs",async()=>{
+    const low=await participant("student");
+    await call(low,"submit",{design:{...best,nodes:[]},score:1000,approved:true},400);
+    await call(low,"submit",{design:lower,score:1000,approved:true});
+    for(let i=0;i<8;i++){
+      const owner=await participant("google");
+      const result=await call(owner,"submit",{design:best});
+      assert.equal(result.score.total,973);
+      if(i<4)await call(owner,"consent",{expectedScore:973,consent:true});
+    }
+    const board=await call(low,"highScores");
+    assert.equal(board.entries.length,10);
+    assert.ok(!board.entries.some(r=>r.isOwn));
+    assert.ok(board.ownRecord.rank>10);
+    assert.equal(board.ownRecord.score,956);
+    assert.equal((await call(low,"hallOfFame")).works.length,3);
+  });
+  await t.test("live stop blocks forged enablement without erasing records",async()=>{
+    const config=db.doc("config/access");
+    await config.update({rankingEnabled:false});
+    const fields={rankingEnabled:true,enableSubmission:true,design:best};
+    for(const action of ["submit","highScores","hallOfFame","artwork","consent"])
+      assert.equal((await call(a,action,fields,503)).error,"ranking-disabled");
+    await config.update({rankingEnabled:true});
+    assert.equal((await call(a,"highScores")).ownRecord.score,973);
   });
 });

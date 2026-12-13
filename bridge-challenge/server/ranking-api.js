@@ -7,7 +7,7 @@ import { submitRanking } from './ranking-submit.js';
 export function createRankingApi(deps) {
   return async (input, authorization) => {
     if (!input || typeof input !== 'object' || Array.isArray(input) || input.schoolYear !== TEST_YEAR) throw new AccountError(400,'invalid-input');
-    if (input.action === 'submit' && deps.enableExperimentalSubmission !== true) throw new AccountError(400,'invalid-action');
+    if (input.action === 'submit' && deps.enableSubmission !== true) throw new AccountError(400,'invalid-action');
     if (!['submit','highScores','hallOfFame','consent','artwork'].includes(input.action)) throw new AccountError(400,'invalid-action');
     const identity = await rankingIdentity(deps, authorization);
     const store = createRankingStore(deps.db, async tx => {

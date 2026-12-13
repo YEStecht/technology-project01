@@ -6,7 +6,7 @@ import { buildFixture } from "./mission-designs.js";
 
 // Serialized in-memory transactions. Only this fixture enables submission.
 function fixture() {
-  const docs = new Map([["config/access",{rulesVersion:2}]]);
+  const docs = new Map([["config/access",{rulesVersion:2,rankingEnabled:true}]]);
   for (const uid of ["alice","bob"]) {
     docs.set("users/"+uid,{nickname:uid.toUpperCase(),teacherTrial:false,groupId:null});
   }
@@ -17,7 +17,7 @@ function fixture() {
     doc,
     collection:path=>({
       doc:id=>doc(path+"/"+id),
-      limit:n=>({get:async()=>({docs:[...docs.keys()].filter(k=>k.startsWith(path+"/")).slice(0,n).map(snapshot)})})
+      select(){return this;},limit:n=>({get:async()=>({docs:[...docs.keys()].filter(k=>k.startsWith(path+"/")).slice(0,n).map(snapshot)})})
     }),
     runTransaction(fn) {
       const result=queue.then(()=>fn({
@@ -30,7 +30,7 @@ function fixture() {
     }
   };
   const auth={verifyIdToken:async uid=>({uid,firebase:{sign_in_provider:"google.com"}})};
-  const api=createRankingApi({db,auth,enableExperimentalSubmission:true});
+  const api=createRankingApi({db,auth,enableSubmission:true});
   const call=(uid,action,fields={})=>api({schoolYear:"TEST",missionId:"ch1-1",action,...fields},"Bearer "+uid);
   const submit=uid=>call(uid,"submit",{score:1000,design:{...buildFixture(MISSIONS[0],{}),note:"private"}});
   return {docs,auth,call,submit};
@@ -76,4 +76,29 @@ test("a role change during submission or consent prevents the write",async()=>{
     assert.equal(records.length,action==="submit"?0:1);
     assert.ok(records.every(([,r])=>r.consent===false));
   }
+});
+
+test("live switch must be boolean true and is checked again before saving",async()=>{
+  const {docs,auth,call,submit}=fixture();
+  const config=docs.get("config/access");
+  for (const value of [false,undefined,"true",1]){
+    config.rankingEnabled=value;
+    await assert.rejects(submit("alice"),{message:"ranking-disabled"});
+    await assert.rejects(call("alice","highScores",{rankingEnabled:true}),{message:"ranking-disabled"});
+  }
+  config.rankingEnabled=true;
+  const verify=auth.verifyIdToken;
+  let checks=0;
+  auth.verifyIdToken=async uid=>{
+    if(++checks===2) config.rankingEnabled=false;
+    return verify(uid);
+  };
+  await assert.rejects(submit("alice"),{message:"ranking-disabled"});
+  assert.ok(![...docs.keys()].some(key=>key.startsWith("bridgeRankings/")));
+});
+
+test("over-capacity boards cannot return a partial ranking",async()=>{
+  const {docs,call}=fixture();
+  for(let i=0;i<501;i++)docs.set("bridgeRankings/TEST/missions/ch1-1/records/"+i,{});
+  await assert.rejects(call("alice","highScores"),{status:503,message:"ranking-capacity"});
 });

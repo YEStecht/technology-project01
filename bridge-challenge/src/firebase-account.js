@@ -61,7 +61,8 @@ async function enter(mode, {restoring=false, customToken}={}) {
   const user=auth.currentUser;
   if (!user) throw Error("기존 인증 정보를 찾을 수 없습니다.");
   const read=(...parts)=>getDocFromServer(doc(db,...parts));
-  rulesVersion=(await read("config","access")).data()?.rulesVersion;
+  const configAccess=(await read("config","access")).data();
+  rulesVersion=configAccess?.rulesVersion;
   if (rulesVersion!==2 && (mode!=="google" || rulesVersion!==1)) {
     throw Error("관리자가 보안 규칙을 확인한 뒤 입장할 수 있습니다.");
   }
@@ -224,7 +225,13 @@ async function enter(mode, {restoring=false, customToken}={}) {
     };
   }
   dialog.close();
-  useSession({...save,access,rankingProvider:createRankingClient({submissionEnabled:localRanking && !teacherTools,getToken:()=>user.getIdToken(),isActive:()=>active && !leaving && auth.currentUser?.uid===user.uid})});
+  const rankingProvider = createRankingClient({
+    enabled:rulesVersion===2 && configAccess.rankingEnabled===true,
+    submissionEnabled:!teacherTools && !p.teacherTrial && (p.schoolYear==null || p.schoolYear==="TEST"),
+    getToken:()=>user.getIdToken(),
+    isActive:()=>active && !leaving && auth.currentUser?.uid===user.uid
+  });
+  useSession({...save,access,rankingProvider});
   await import("./main.js");
   tell(save.dirty()?"저장 대기":"저장됨");
   if (teacherTools && !restoring && active && !leaving) entry.showModal();

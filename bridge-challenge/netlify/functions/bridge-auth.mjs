@@ -1,3 +1,4 @@
+import { rankingRuntimeEnabled } from "../../server/ranking-runtime.js";
 import { initializeService } from "../../server/service-config.js";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
@@ -15,12 +16,9 @@ function accounts() {
     const app = initializeService(process.env);
     const deps = { db: getFirestore(app), auth: getAuth(app) };
     service = createClassAccounts({ ...deps, pepper: process.env.BRIDGE_PIN_PEPPER });
-    // No request field or production project can enable submission.
-    const enableExperimentalSubmission = process.env.BRIDGE_RANKING_EMULATOR === "1" &&
-      app.options.projectId === "demo-bridge-challenge" &&
-      process.env.FIRESTORE_EMULATOR_HOST === "127.0.0.1:18088" &&
-      process.env.FIREBASE_AUTH_EMULATOR_HOST === "127.0.0.1:9099";
-    ranking = createRankingApi({ ...deps, enableExperimentalSubmission });
+    ranking = rankingRuntimeEnabled(app.options.projectId, process.env)
+      ? createRankingApi({ ...deps, enableSubmission:true })
+      : async () => ({status:"preparing"});
   }
   return service;
 }

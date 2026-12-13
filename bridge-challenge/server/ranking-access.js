@@ -22,6 +22,7 @@ export async function rankingIdentity({db,auth}, header, tx) {
     'config/access',`teachers/${uid}`,`admins/${uid}`,`users/${uid}`,`bridgeStudentAccess/${uid}`
   ].map(read));
   if (config.data()?.rulesVersion!==2) deny(503,'unavailable');
+  if (config.data()?.rankingEnabled !== true) deny(503,'ranking-disabled');
   if (teacher.exists || admin.exists) restricted();
   const p=profile.data(), a=access.data(), provider=claims.firebase?.sign_in_provider;
   if (!p || p.teacherTrial!==false || typeof p.nickname!=='string' || !p.nickname.trim() || p.nickname.length>20 ||

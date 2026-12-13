@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createRankingApi } from '../server/ranking-api.js';
 import { rankingIdentity } from '../server/ranking-access.js';
 function setup(provider='google.com') {
- const docs={'config/access':{rulesVersion:2},'users/u':{nickname:'designer',teacherTrial:false,groupId:null}};
+ const docs={'config/access':{rulesVersion:2,rankingEnabled:true},'users/u':{nickname:'designer',teacherTrial:false,groupId:null}};
  const claims={uid:'u',firebase:{sign_in_provider:provider}};
  const db={doc:path=>({get:async()=>({exists:Object.hasOwn(docs,path),data:()=>docs[path]})})};
  const auth={verifyIdToken:async(token,revoked)=>{assert.equal(revoked,true);return claims;}};
@@ -58,7 +58,7 @@ test("a ranking request cannot override the authenticated operator or turn on su
   const s=setup();
   s.docs["admins/u"]={};
   const input={schoolYear:"TEST",missionId:"ch1-1",uid:"participant",role:"student",
-    classId:"test",teacherTrial:false,enableExperimentalSubmission:true};
+    classId:"test",teacherTrial:false,enableSubmission:true};
   await assert.rejects(s.api({...input,action:"highScores"},"Bearer fixture"),{status:403});
   await assert.rejects(s.api({...input,action:"submit"},"Bearer fixture"),{status:400,message:"invalid-action"});
 });

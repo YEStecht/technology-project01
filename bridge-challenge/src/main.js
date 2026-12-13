@@ -1164,6 +1164,7 @@ function presentResultStamp() {
 
 function finishExperiment(record, { playSound = true, playBreak = false } = {}) {
   const { frame } = record;
+  const improved = mission && record.score && record.score.total > (session.state.works[mission.id]?.best?.score?.total ?? -1);
   experiment.phase = "finished";
   svg.classList.remove("in-transit");
   if (mission) {
@@ -1196,9 +1197,9 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
   if (!frame.result.passed) guide("기준을 넘은 순간이에요. 강조된 구간에서 원인을 확인하세요.");
   else guide("설계를 수정하거나 같은 편성으로 다시 실험해 보세요.");
   session.flush().catch(() => {});
-  // Optional experimental registration must never interrupt local approval/save.
+  // Optional registration must never interrupt local approval/save.
   const provider = session.rankingProvider;
-  if (mission && record.score && frame.result.passed && provider?.submissionEnabled) {
+  if (improved && frame.result.passed && provider?.submissionEnabled) {
     const current = experiment;
     const attempt = createRankingAttempt(provider, mission.id, design);
     const panel = $("#ranking-submit-status");
@@ -1212,6 +1213,7 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
       const result = await attempt.run();
       if (experiment !== current || session.rankingProvider !== provider) return;
       status.textContent = result.status === "ready" ? "공식 순위 확인 완료" :
+        result.status === "preparing" ? "순위 서비스 준비 중 · 학습 기록은 유지돼요." :
         result.status === "restricted" ? "순위 참여가 제한돼요. 학습 기록은 유지돼요." :
         result.status === "rate-limited" ? "요청이 많아요. 잠시 후 다시 시도하세요." :
         "순위 등록 실패 · 학습 기록은 유지돼요.";
