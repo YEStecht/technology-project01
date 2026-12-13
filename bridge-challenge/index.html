@@ -15,14 +15,27 @@
       position:fixed; inset:0; z-index:10000; display:grid; place-items:center;
       width:100%; height:100%; margin:0; padding:0; border:0; border-radius:0;
       background:#17372e; box-shadow:none; transform:none; cursor:pointer;
-      animation:brand-fade .5s linear 1s forwards;
+      animation:brand-fade .5s linear 2.4s forwards;
     }
-    #brand-intro img { width:min(88vw,110vh,820px); height:auto; }
+    #brand-intro > * { grid-area:1/1; height:auto; }
+    #brand-intro img { width:min(88vw,110vh,820px); animation:brand-fade .5s linear .95s forwards; }
+    #brand-intro svg {
+      width:min(58vw,69vh,480px); filter:drop-shadow(0 6px 6px #081d174d);
+      animation:sign-show 1.45s step-end both;
+    }
+    @keyframes sign-show { from { opacity:0; } to { opacity:1; } }
     @keyframes brand-fade { to { opacity:0; } }
     @media (prefers-reduced-motion:reduce) { #brand-intro { display:none; animation:none; } }
   </style>
-  <button id="brand-intro" type="button" aria-label="YES TT 인트로 건너뛰기">
+  <button id="brand-intro" type="button" aria-label="YES TT · Bridge Challenge 인트로 건너뛰기">
     <img src="/assets/brand/yestt-logo-dark.png" alt="YES TT" width="2172" height="724" fetchpriority="high">
+    <!-- Original wooden sign, clipped in the 1671 × 941 office artwork's coordinates. -->
+    <svg viewBox="795 0 480 290" aria-hidden="true">
+      <clipPath id="office-sign">
+        <path transform="translate(795 0)" d="M15 144 Q18 105 55 103 L97 102 C147 -9 314 -15 377 95 L425 93 Q462 98 466 134 L466 227 Q463 267 422 270 L60 275 Q19 273 15 235 Z"/>
+      </clipPath>
+      <image href="/assets/backgrounds/office.webp" width="1671" height="941" clip-path="url(#office-sign)"/>
+    </svg>
   </button>
   <script>
     (() => {
@@ -36,9 +49,9 @@
       if (skip) return intro.remove();
       const finish = () => intro.remove();
       intro.addEventListener("click", finish);
-      intro.addEventListener("animationend", finish);
+      intro.addEventListener("animationend", event => { if (event.target === intro) finish(); });
       intro.querySelector("img").addEventListener("error", finish);
-      setTimeout(finish, 1800);
+      setTimeout(finish, 3000);
     })();
   </script>
   <nav class="game-nav" aria-label="게임 조작">
@@ -62,7 +75,7 @@
     <main id="office-flow" tabindex="-1" aria-label="교량 설계 사무소">
       <div class="office-scene" style="background-image:url('/assets/backgrounds/office.webp')">
         <div class="title-start"><button id="open-account">게임 시작 ▸</button></div>
-        <small class="creator-credit"><img src="/assets/brand/yestt-logo-dark.png" alt="YES TT" width="2172" height="724"></small>
+        <img class="creator-credit" src="/assets/brand/yestt-logo-light.png" alt="YES TT" width="2172" height="724">
       </div>
     </main>
   </div>

@@ -711,12 +711,12 @@ body.guide-open .game-nav { display:none !important; }
 #office-flow .parchment { width:min(94%,760px); max-height:90%; overflow:auto; padding:clamp(12px,2.5cqw,30px); }
 #office-flow .parchment li { gap:clamp(8px,2cqw,20px); font-size:clamp(14px,2cqw,22px); line-height:1.45; }
 #office-flow .parchment .demo { flex:0 0 clamp(58px,12cqw,110px); width:clamp(58px,12cqw,110px); }
-#office-flow[data-screen] .creator-credit { display:none; }
-#office-flow .creator-credit {
-  pointer-events:none; position:absolute;
-  left:max(4px,env(safe-area-inset-left)); bottom:max(7px,env(safe-area-inset-bottom));
+/* Center the transparent artwork in the pool of light above the rosette board. */
+#office-flow .office-scene .creator-credit {
+  position:absolute; left:77.3%; top:6.2%; width:20%; height:auto;
+  filter:drop-shadow(0 1px 0 #69371540);
+  pointer-events:none;
 }
-#office-flow .creator-credit img { width:clamp(130px,23cqw,250px); height:auto; }
 
 .portrait-frame img {
   position:absolute; bottom:0; left:50%;

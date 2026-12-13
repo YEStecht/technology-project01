@@ -254,8 +254,10 @@ export function createOffice(progress, enter, getState, options = {}) {
     window.scrollTo(0, 0);
   }
   root.style.setProperty("--office-art", `url("${asset("backgrounds/office.webp")}")`);
+  const creatorCredit = root.querySelector(".creator-credit");
   function scene(name, controls, actions) {
     page(name, `<div class="office-scene">${controls}</div>`, actions);
+    if (creatorCredit) root.querySelector(".office-scene").prepend(creatorCredit);
   }
   function startEditor(id) {
     if (!progress.canEnter(id)) return;
