@@ -11,6 +11,15 @@
 
 <body>
   <nav class="game-nav" aria-label="게임 조작">
+    <div id="management">
+      <button id="manage-toggle" aria-label="관리 메뉴" aria-expanded="false" aria-controls="manage-items">☰</button>
+      <div id="manage-items" hidden>
+        <button data-control="open-account">로그인 · 수업 참여</button>
+        <button data-control="account-tools">계정 관리</button>
+        <button data-control="teacher-office-open">교사 대시보드</button>
+        <button data-control="logout">로그아웃 · 세션 잠금</button>
+      </div>
+    </div>
     <button id="back-office" hidden aria-label="뒤로 가기">‹ 뒤로</button>
 
     <button id="sound-switch" aria-label="효과음" aria-pressed="true">♪ 소리</button>

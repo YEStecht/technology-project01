@@ -120,7 +120,6 @@ body:has(.game-shell:not([hidden])) #fullscreen::before { content:"⛶"; }
 #mentor { top:46%; right:var(--hud-right); padding:5px; }
 .game-shell[data-phase="test"] #mentor { top:calc(var(--hud-top) + var(--key) + 24px); }
 @media (orientation:landscape) and (max-width:740px) {
-  .game-shell[data-phase="design"] .design-footer { bottom:58px; }
   .game-shell[data-phase="design"] #mentor { top:32%; }
 }
 .design-footer { bottom:calc(var(--hud-bottom) + 17px); left:50%; transform:translateX(-50%); max-width:calc(100% - 170px); }
@@ -159,7 +158,7 @@ body:has(.game-shell:not([hidden])) #fullscreen::before { content:"⛶"; }
 @media (max-height:620px), (max-width:1100px) {
   .design-zone:has(.pier-site, #scene-art:not([href])) #design-message { top:calc(var(--hud-top) + var(--key) + 16px); bottom:auto; max-width:60vw; }
 }
-#arch-actions { bottom:max(62px,var(--hud-bottom)); right:calc(var(--hud-right) + 72px); }
+#arch-actions { bottom:calc(var(--hud-bottom) + 54px); right:var(--hud-right); }
 .experiment-strip { left:50%; transform:translateX(-50%); bottom:var(--hud-bottom); max-width:calc(100% - 170px); width:max-content; padding:3px 7px; border-radius:4px; background:#fff9e8ed; }
 @media(max-width:760px) {
   .design-heading > div:first-child { max-width:calc(50vw - 154px); }
@@ -366,13 +365,5 @@ body:has(#office-frame:not([hidden]) .office-scene) .game-nav {
 @media (orientation:landscape) and (max-height:540px) {
   .game-shell[data-phase="design"] #bridge-editor {
     height:calc(100% - var(--hud-bottom) - 44px);
-  }
-}
-
-@media (orientation:landscape) {
-  /* Keep the centred office menu until its right edge reaches the host badge. */
-  #office-flow .office-menu {
-    left:auto; transform:none; width:min(78%,calc(100vw - 204px));
-    right:max(11%,calc(50% - 380px),calc(50% - 50vw + 184px));
   }
 }

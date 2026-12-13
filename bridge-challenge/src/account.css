@@ -1,7 +1,7 @@
 #account,#account-options {width:min(94vw,540px);max-height:92dvh;overflow:auto;background:#fff2d2;color:#344b36;border:3px double #876e49;font-family:"Office Jua",sans-serif}
 #account label {display:block;margin:.45em 0} #account input:not([type=checkbox]) {font:inherit;max-width:56%;padding:.45em}
 #account button,#account-options button {margin:.2em} #account output {display:block} #account::backdrop,#account-options::backdrop {background:#202d27ca}
-body:has(.game-shell:not([hidden])) #account-tools {bottom:max(62px,var(--hud-bottom));right:var(--hud-right);font-size:13px;width:auto}
+body:has(.game-shell:not([hidden])) #account-tools {bottom:var(--hud-bottom);right:var(--hud-right);font-size:13px;width:auto}
 #account-tools[data-dirty=true]::after {content:" •";color:#ac4f22}
 
 #account {width:min(94vw,780px);padding:clamp(12px,2.5vw,26px);box-sizing:border-box;max-height:94dvh;overflow:auto}
@@ -78,3 +78,16 @@ body:has(.game-shell:not([hidden])) #account-tools {bottom:max(62px,var(--hud-bo
 #teacher-entry-status {display:block;color:#a03532;}
 body:has(.game-shell:not([hidden])) #teacher-office-open {display:none;}
 #teacher-office-open[hidden] {display:none!important;}
+
+#management { display:none; position:relative; }
+body:has(#office-frame:not([hidden]) .office-scene) #management { display:block; }
+body:has(#office-frame:not([hidden]) .office-scene) :is(#back-office,#account-tools,#teacher-office-open) { display:none; }
+#manage-toggle { font:22px/1 sans-serif; min-width:44px; min-height:40px; }
+#manage-items {
+  position:absolute; left:0; top:calc(100% + 7px); padding:7px;
+  background:#344c40; border:2px solid #b8a375; border-radius:9px;
+  box-shadow:0 5px 12px #281d1240; width:max-content; max-height:65dvh; overflow:auto;
+}
+#manage-items:not([hidden]) { display:grid; gap:6px; }
+#manage-items button { min-height:44px; text-align:left; }
+.game-nav:has(#account-tools[data-dirty=true]) #manage-toggle::after { content:" •"; color:#ac4f22; }

@@ -380,6 +380,38 @@ async function prepareEntry(notice="") {
 }
 $("#open-account").onclick=()=>prepareEntry();
 
+// Reuse existing account actions, including the teacher session and save guards.
+const manageToggle = $("#manage-toggle"), manageItems = $("#manage-items");
+function showManagement(open) {
+  manageToggle.setAttribute("aria-expanded", String(open));
+  manageItems.hidden = !open;
+  if (!open) return;
+  const signedIn = !$("#account-tools").hidden;
+  for (const button of manageItems.children) {
+    const id = button.dataset.control;
+    const control = document.getElementById(id);
+    button.hidden = id === "open-account" ? signedIn : !signedIn || control.hidden;
+    button.disabled = control?.disabled ?? false;
+  }
+}
+manageToggle.onclick = () => showManagement(manageItems.hidden);
+manageItems.onclick = event => {
+  const id = event.target.dataset.control;
+  if (!id) return;
+  showManagement(false);
+  manageToggle.focus();
+  document.getElementById(id)?.click();
+};
+document.addEventListener("click", event => {
+  if (!manageItems.hidden && !event.target.closest("#management")) showManagement(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !manageItems.hidden) {
+    showManagement(false);
+    manageToggle.focus();
+  }
+});
+
 async function restoreSession() {
   const notice=sessionStorage.getItem("bridge-challenge.notice");
   if (notice) sessionStorage.removeItem("bridge-challenge.notice");
