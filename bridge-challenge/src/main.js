@@ -15,7 +15,7 @@ import {
   findRoadPath, GRID_SIZE, memberLength, memberType, MEMBER_TYPES, movePier, removeMember, removePier, totalLength,
 } from "./bridge-model.js";
 import {
-  BUILD_VIEW, cableSnap, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
+  cableSnap, editorSnap, firstRoadStart, FIT_VIEW, hitDesign, hitPier, memberEnd, memberSegments, moveView, pointerPoint, pointerRadius, nodeMagnetRadius, samePoint,
 } from "./editor-geometry.js";
 import { createPointerInteraction, eraserTap, pinchGeometry } from "./editor-pointers.js";
 import { DEFAULT_TRAFFIC, EXPERIMENT, TRAFFIC } from "./traffic.js";
@@ -62,7 +62,7 @@ let selected = null;
 let drag = null;
 let archDraft = null;
 let hoverCable = null;
-let view = BUILD_VIEW;
+let view = FIT_VIEW;
 let allowFirstRoad = true;
 const trafficNames = new Map(TRAFFIC.map(item => [item.id, item.name]));
 let experiment = null;
@@ -383,6 +383,14 @@ function render() {
   $("#inspect-failure").hidden=!finished || !!analysisResult?.passed || !!experiment?.inspect;
   $("#analysis-note").hidden=!experiment?.inspect;
   const canRun = roadConnected && Object.values(inventory.counts).some(Boolean);
+  if (!locked) {
+    if (canRun && animateTraffic()) {
+      const waiting = roadsideTraffic(design, inventory.counts);
+      const missionId = mission?.id ?? FREE;
+      drawTraffic(waiting.at(-waiting.lead), [], {moving:false, missionId,
+        attemptParity:missionParity.get(missionId) ?? 0, counts:inventory.counts});
+    } else drawTraffic();
+  }
   $("#run-analysis").disabled = !canRun || (locked && !finished);
   $("#run-analysis").title=roadConnected?"지정 통행 실험":"양쪽 받침 사이에 도로를 먼저 연결하세요.";
   $("#run-analysis").textContent = finished ? "▶ 다시 실험" : "▶ 통행 실험";
@@ -937,7 +945,7 @@ $("#toggle-grid").addEventListener("click", (event) => {
 });
 
 function defaultCamera() {
-  if (!mission) return BUILD_VIEW;
+  if (!mission) return FIT_VIEW;
   if (!matchMedia("(orientation:landscape) and (max-height:540px)").matches) return FIT_VIEW;
   const aspect = window.innerWidth && window.innerHeight ? window.innerWidth / window.innerHeight : 960 / 352;
   const height = Math.max(352, Math.min(FIT_VIEW.height, Math.round(FIT_VIEW.width / aspect)));
@@ -1224,6 +1232,10 @@ function finishExperiment(record, { playSound = true, playBreak = false } = {}) 
   if (!frame.result.passed) hintVisibility.close();
 }
 
+function animateTraffic() {
+  return $("#traffic-speed").value !== "instant" && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 $("#run-analysis").onclick = () => {
   if (experiment) leaveExperiment();
   pointers.reset();
@@ -1248,7 +1260,7 @@ $("#run-analysis").onclick = () => {
     svg.classList.add("in-transit");
     $("#arrival-count").textContent = `도착 0 / ${total}`;
     renderAnalysis();
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches && $("#traffic-speed").value !== "instant") {
+    if (animateTraffic()) {
       roadside = roadsideTraffic(design, mission?.traffic ?? inventory.counts);
       return { lead:roadside.lead, draw:time=>drawTraffic(roadside.at(time), [], options) };
     }
@@ -1257,7 +1269,7 @@ $("#run-analysis").onclick = () => {
     if (experiment.record?.samples === record.samples && !done) return;
     experiment.record = record;
     analysisResult = frame.result;
-    const visible = roadside && !done ? roadside.at(frame.time, frame.active) : frame.active;
+    const visible = roadside && (!done || (frame.result.passed && animateTraffic())) ? roadside.at(frame.time, frame.active) : frame.active;
     drawTraffic(visible, frame.result.memberForces, { ...options, moving: !done && !experiment.paused });
     $("#arrival-count").textContent = `도착 ${frame.arrived} / ${total}`;
     if (!done) { renderStructure(); return; }
@@ -1270,12 +1282,13 @@ $("#run-analysis").onclick = () => {
       svg.classList.add("approved");
       guide("통과 완료! 교량의 모습을 확인해 보세요.");
       render();
+      const finishAt = Math.max(3, (roadside?.tail ?? 0) + 0.35);
       let elapsed = 0, last, celebrated = false;
       function celebrateTick(now) {
         if (experiment !== current) return;
         if (current.paused) { last = undefined; current.celebrateHandle = requestAnimationFrame(celebrateTick); return; }
         const rate = $("#traffic-speed").value;
-        if (rate === "instant") elapsed = 3.0;
+        if (rate === "instant") elapsed = finishAt;
         else if (last !== undefined) elapsed += Math.min((now - last) / 1000, 0.1) * (rate === "2" ? 2 : 1);
         last = now;
         if (roadside && elapsed > 0) drawTraffic(roadside.at(frame.time + elapsed), [], options);
@@ -1284,7 +1297,7 @@ $("#run-analysis").onclick = () => {
           spawnConfetti();
           sound("fanfare");
         }
-        if (elapsed >= 3.0) {
+        if (elapsed >= finishAt) {
           confettiLayer.replaceChildren();
           finishExperiment(record, { playSound: !celebrated });
         } else {
@@ -1429,6 +1442,7 @@ function enter(id) {
   const saved=drafts.get(id);
   mission = missionById(id);
   $("#limit-mm").textContent = number((mission?.approval.verticalLimitM ?? EXPERIMENT.verticalLimitM) * 1000, 3);
+  drawTraffic();
   inventory.setCounts(mission?.traffic ?? freeCounts);
   history = saved?.history ?? createEditHistory(session.state.drafts[id] ?? initialDesign(mission));
   design = history.design;

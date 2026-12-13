@@ -270,11 +270,11 @@ test("traffic visual scale is reduced 20% and gender placement follows mission, 
   );
 });
 
-test("roadside motion crosses both edges without duplicating loads or changing the worker frame", () => {
+test("roadside motion starts and parks on the banks without duplicating loads or changing the worker frame", () => {
   const design = beam(), counts = {car:1,walker:1};
   const route = trafficRoute(design), trips = trafficSchedule(route,counts);
   const visual = roadsideTraffic(design,counts);
-  assert.ok(visual.at(-visual.lead).every(v=>v.x<0));
+  near(visual.at(-visual.lead)[0].x,60);
   for (const trip of trips) {
     for (const time of [trip.enter,trip.exit]) {
       const active = trafficAt(route,trips,time), copy = structuredClone(active);
@@ -288,7 +288,39 @@ test("roadside motion crosses both edges without duplicating loads or changing t
       assert.ok(!("fy" in extension));
     }
   }
-  assert.ok(visual.at(-0.65).some(v=>v.x<0));
-  assert.ok(visual.at(trips.at(-1).exit+1).some(v=>v.x>960));
-  assert.deepEqual(visual.at(trips.at(-1).exit+3),[]);
+  const finish = trips.at(-1).exit + visual.tail;
+  const parked = visual.at(finish+1);
+  assert.deepEqual(parked,visual.at(finish+10));
+  assert.ok(parked.at(-1).x > 840 && parked.at(-1).x <= 900);
+  assert.ok(parked.every(v=>v.parked && v.x>840));
+});
+
+test("roadside speed matches each deck speed, with smooth starts, stops and reproducible restarts", () => {
+  const design = beam(), route = trafficRoute(design);
+  for (const item of TRAFFIC) {
+    const counts = {[item.id]:1};
+    const visual = roadsideTraffic(design,counts);
+    const [trip] = trafficSchedule(route,counts);
+    const x = t => visual.at(t)[0].x;
+    const finish = trip.exit+visual.tail;
+    near(x(-visual.lead),60);
+    assert.ok(x(-visual.lead+0.01)-60 < 0.05);
+    near((x(-0.01)-x(-0.05))/0.04,item.speed*GRID_SIZE);
+    near((x(trip.exit+0.05)-x(trip.exit+0.01))/0.04,item.speed*GRID_SIZE);
+    assert.ok(900-x(finish-0.01)<0.05);
+    near(x(finish+1),900);
+    near(x(-visual.lead),60);
+  }
+});
+
+test("two cars come to rest together inside the mission 4 arrival bank", () => {
+  const design = beam();
+  design.nodes.find(n=>n.id==="N1").x = 240;
+  design.nodes.find(n=>n.id==="N2").x = 720;
+  const counts = {car:2};
+  const visual = roadsideTraffic(design,counts);
+  const last = trafficSchedule(trafficRoute(design),counts).at(-1);
+  const [front,back] = visual.at(last.exit+visual.tail+1);
+  near((front.x+back.x)/2,840);
+  assert.ok(front.x<916 && back.x>764 && front.x-back.x>88);
 });

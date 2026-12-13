@@ -363,7 +363,9 @@ body:has(#office-frame:not([hidden]) .office-scene) .game-nav {
 
 #office-flow .letter-copy h1 { margin:0; font-size:clamp(16px,4.6dvh,32px); }
 @media (orientation:landscape) and (max-height:540px) {
-  .game-shell[data-phase="design"] #bridge-editor {
+  /* Keep the camera scale fixed when the waiting convoy starts. */
+  .game-shell:not([data-phase="design"]) .design-canvas { background:#26352f; }
+  .game-shell #bridge-editor {
     height:calc(100% - var(--hud-bottom) - 44px);
   }
 }

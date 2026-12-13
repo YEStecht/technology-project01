@@ -1,3 +1,4 @@
+import { FIT_VIEW } from "./editor-geometry.js";
 import { GRID_SIZE } from "./bridge-model.js";
 import { TRAFFIC, trafficRoute, trafficSchedule } from "./traffic.js";
 import { selectTrafficVariant, trafficArt, trafficAssetUrl, trafficFrameIndex } from "./traffic-art.js";
@@ -75,25 +76,54 @@ export function roadsideTraffic(design, counts) {
   const route = trafficRoute(design);
   const trips = trafficSchedule(route, counts);
   const start = route.segments[0].a, end = route.segments.at(-1).b;
-  // Compress travel far from the span, matching deck speed at either end.
-  const acceleration = 140;
-  const speed = trips[0].item.speed * GRID_SIZE;
-  const lead = (Math.sqrt(speed ** 2 + 4 * acceleration * (start.x + 180)) - speed) / (2 * acceleration);
+  // World coordinates and simulation seconds only. Ramp for a quarter
+  // second at rest, reaching the scheduled speed before the first load.
+  const ramp = 0.25;
+  const lead = start.x / 2 / (trips[0].item.speed * GRID_SIZE) + ramp / 2;
+  const gap = (a,b) => (a.width + b.width) * GRID_SIZE * TRAFFIC_VEHICLE_SCALE / 2 + 8;
+  const last = trips.at(-1);
+  const bank = FIT_VIEW.width - end.x;
+  const queue = trips.slice(1).reduce((sum,trip,i) => sum + gap(trips[i].item,trip.item),0);
+  // Centre a group when it fits. On short banks keep the last arrival
+  // clear of the support and let the front of the queue continue offstage.
+  const clearance = last.item.width * GRID_SIZE * TRAFFIC_VEHICLE_SCALE / 2 + 4;
+  let stop = Math.min(bank/2, Math.max(clearance,(bank-queue)/2));
+  let tail = 0;
+  // Make room for followers. Long queues can extend beyond the viewport.
+  for (let i = trips.length - 1; i >= 0; i--) {
+    const trip = trips[i];
+    if (trip !== last) stop += gap(trip.item, trips[i+1].item);
+    trip.stopTime = stop / (trip.item.speed * GRID_SIZE) + ramp / 2;
+    tail = Math.max(tail, trip.exit + trip.stopTime - last.exit);
+  }
   function at(time, active = []) {
     const visible = [...active];
-    for (const {id, item, enter, exit} of trips) {
+    const elapsed = Math.max(0, time + lead);
+    const clock = elapsed < ramp ? -lead + ramp/2 + elapsed ** 2 / (2*ramp) : time;
+    let previous;
+    for (const {id, item, enter, exit, stopTime} of trips) {
       const incoming = time < enter - 1e-9;
-      if (!incoming && time <= exit + 1e-9) continue;
-      const dt = incoming ? enter-time : time-exit;
-      const offset = item.speed * GRID_SIZE * dt + acceleration * dt ** 2;
+      if (!incoming && time <= exit + 1e-9) {
+        // Keep the queue continuous as the preceding sprite enters the span.
+        previous = { offset:(enter-clock)*item.speed*GRID_SIZE, item };
+        continue;
+      }
+      const remaining = Math.max(0, stopTime - (time-exit));
+      const parked = !incoming && remaining === 0;
+      const travel = remaining < ramp ? stopTime - ramp/2 - remaining ** 2 / (2*ramp) : time-exit;
+      let offset = item.speed * GRID_SIZE * (incoming ? enter-clock : travel);
+      if (incoming) {
+        if (previous) offset = Math.max(offset, previous.offset + gap(previous.item,item));
+        previous = { offset, item };
+      }
       const x = incoming ? start.x-offset : end.x+offset;
-      if (x < -180 || x > 1140) continue;
-      visible.push({id, type:item.id, x, y:incoming ? start.y : end.y, angle:0,
+      if (x < -180 || x > FIT_VIEW.width+180) continue;
+      visible.push({id, type:item.id, x, y:incoming ? start.y : end.y, angle:0, parked,
         distance:incoming ? -offset / GRID_SIZE : route.length + offset / GRID_SIZE});
     }
     return visible;
   }
-  return { lead, at };
+  return { lead, tail, at };
 }
 
 export function createTrafficDisplay(svg, layer) {
@@ -133,7 +163,7 @@ export function createTrafficDisplay(svg, layer) {
       }
       if (entry.variant && entry.group.dataset.fallback !== "true") {
         const lastIndex = Number(entry.group.dataset.frameIndex ?? 0);
-        const frameIndex = trafficFrameIndex(entry.variant, vehicle.distance ?? 0, moving && !vehicle.falling, lastIndex);
+        const frameIndex = trafficFrameIndex(entry.variant, vehicle.distance ?? 0, moving && !vehicle.falling && !vehicle.parked, lastIndex);
         entry.group.dataset.frameIndex = String(frameIndex);
         entry.images.forEach((img, idx) => {
           img.style.display = idx === frameIndex ? "" : "none";
